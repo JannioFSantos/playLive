@@ -94,6 +94,7 @@ test('live: sala por apelido, dono escolhe, escolhido ganha acesso sem pagar', a
   assert.match(homeHtml, /id="queueList"/);
   const adminHtml = await (await fetch(`${base}/admin`)).text();
   assert.match(adminHtml, /id="liveStop"[^>]*>STOP<\/button>/);
+  assert.match(adminHtml, /id="liveVoiceToggle"/);
   const playHtml = await (await fetch(`${base}/play`)).text();
   assert.match(playHtml, /id="btnMic"/);
   const hostHtml = await (await fetch(`${base}/host`)).text();
@@ -415,6 +416,8 @@ test('live: modo multiplayer cria dois jogadores com slots e links separados', a
   const sessionBia = (await call(`/api/session?s=${encodeURIComponent(tokenBia)}`)).data;
   assert.equal(sessionAna.playerSlot, 1);
   assert.equal(sessionBia.playerSlot, 2);
+  assert.equal(sessionAna.voiceEnabled, true);
+  assert.equal(overview.live.voiceEnabled, true);
   assert.deepEqual(sessionAna.players.map((player) => player.slot), [1, 2]);
 
   const connectRole = async (role, payload = {}) => {
@@ -434,6 +437,26 @@ test('live: modo multiplayer cria dois jogadores com slots e links separados', a
   const bridge = await connectRole('bridge', { key: hostKey });
   const viewerAna = await connectRole('viewer', { token: tokenAna });
   const viewerBia = await connectRole('viewer', { token: tokenBia });
+  assert.equal(viewerAna.received.find((message) => message.type === 'hello').voiceEnabled, true);
+
+  assert.equal((await admin('live_voice_toggle')).status, 400);
+  assert.equal((await admin('live_voice_toggle', { enabled: false })).data.enabled, false);
+  await until(() => viewerAna.received.some(
+    (message) => message.type === 'voice:control' && message.enabled === false,
+  ));
+  await until(() => viewerBia.received.some(
+    (message) => message.type === 'voice:control' && message.enabled === false,
+  ));
+  assert.equal((await call(`/api/session?s=${encodeURIComponent(tokenAna)}`)).data.voiceEnabled, false);
+  assert.equal((await call('/api/admin/overview', { cookie })).data.live.voiceEnabled, false);
+
+  assert.equal((await admin('live_voice_toggle', { enabled: true })).data.enabled, true);
+  await until(() => viewerAna.received.some(
+    (message) => message.type === 'voice:control' && message.enabled === true,
+  ));
+  await until(() => viewerBia.received.some(
+    (message) => message.type === 'voice:control' && message.enabled === true,
+  ));
 
   host.ws.send(JSON.stringify({ type: 'offer', playerSlot: 2, payload: { sdp: 'slot-2' } }));
   await until(() => viewerBia.received.some((message) => message.type === 'offer'));

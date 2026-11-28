@@ -12,6 +12,7 @@ import {
   sessionView,
 } from './sessions.js';
 import { isAdminRequest } from './security.js';
+import { liveVoiceEnabled } from './live.js';
 
 /**
  * Protocolo (JSON, um por mensagem):
@@ -381,6 +382,7 @@ export function attachRealtime(server) {
             state: publicState(),
             session: sessionView(msg.token),
             hostOnline: Boolean(presence.host),
+            voiceEnabled: liveVoiceEnabled(),
           });
           relayToHost({ type: 'viewer:joined', at: now(), playerSlot });
           broadcastToAdmins({ type: 'presence', presence: presenceSnapshot() });
@@ -516,6 +518,10 @@ export function attachRealtime(server) {
     }
     broadcastToAdmins({ type: 'player:control', playerSlot, enabled });
     broadcastState(true);
+  });
+
+  bus.on('live:voice_control', ({ enabled }) => {
+    relayToViewer({ type: 'voice:control', enabled });
   });
 
   bus.on('session:ended', ({ session, reason }) => {

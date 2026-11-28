@@ -11,6 +11,7 @@ function initialState() {
     createdAt: Date.now(),
     session: null,
     live: { enabled: false, videoId: null },
+    voiceChatEnabled: true,
     events: [],
     counters: { sessionsTotal: 0, minutesPlayed: 0 },
   };

@@ -343,6 +343,10 @@ function renderLive() {
   $('liveChatToggle').textContent = chat.enabled ? 'pausar chat' : 'abrir chat';
   $('liveChatToggle').disabled = !live.enabled;
   $('liveChatClear').disabled = !live.enabled || chat.messageCount === 0;
+  const voiceEnabled = live.voiceEnabled !== false;
+  $('liveVoiceStatus').textContent = voiceEnabled ? 'Voz liberada' : 'Voz bloqueada';
+  $('liveVoiceStatus').className = `badge ${voiceEnabled ? 'green' : 'warn'}`;
+  $('liveVoiceToggle').textContent = voiceEnabled ? 'bloquear voz' : 'liberar voz';
   if (!$('liveMinutes').dataset.init && overview.config) {
     $('liveMinutes').value = overview.config.defaultMinutes;
     $('liveMinutes').max = overview.config.maxMinutes;
@@ -407,6 +411,11 @@ document.addEventListener('click', async (event) => {
       });
     } else if (kind === 'chat-clear') {
       await api('/api/admin/action', { method: 'POST', body: { action: 'live_chat_clear' } });
+    } else if (kind === 'voice-toggle') {
+      await api('/api/admin/action', {
+        method: 'POST',
+        body: { action: 'live_voice_toggle', enabled: overview.live.voiceEnabled === false },
+      });
     }
     await load(true);
   } catch (err) {

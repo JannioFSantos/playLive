@@ -95,6 +95,7 @@ export function sessionView(tokenValue) {
       })),
     } : {}),
     controllerEnabled: player?.inputEnabled !== false,
+    voiceEnabled: store.data.voiceChatEnabled !== false,
     startedAt: session.startedAt,
     endsAt: session.endsAt,
     remainingMs: remainingMs(session, t),

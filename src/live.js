@@ -241,11 +241,29 @@ export function adminLive(t = now()) {
   return {
     enabled: Boolean(settings.enabled),
     videoId: settings.videoId,
+    voiceEnabled: liveVoiceEnabled(),
     chat: liveChatStatus(),
     viewers: [...lobby.values()]
       .sort((a, b) => a.joinedAt - b.joinedAt)
       .map((v) => ({ pub: v.pub, nick: v.nick, joinedAt: v.joinedAt })),
   };
+}
+
+export function liveVoiceEnabled(state = store.data) {
+  return state.voiceChatEnabled !== false;
+}
+
+export function setLiveVoiceEnabled(value) {
+  if (typeof value !== 'boolean') {
+    throw bad('Estado inválido para a voz.', 'invalid_voice_state');
+  }
+  store.mutate((state) => {
+    state.voiceChatEnabled = value;
+    pushEvent(state, 'live.voice_control', { enabled: value }, value ? 'info' : 'warn');
+  });
+  bus.emit('live:voice_control', { enabled: value });
+  bus.emit('state:changed');
+  return { enabled: value };
 }
 
 export function pickViewer(pub, minutesInput, playerCountInput = 1) {

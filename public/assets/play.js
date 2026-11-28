@@ -26,6 +26,7 @@ const remoteAudioElements = new Map();
 let audioPlaybackEnabled = false;
 let microphoneStream = null;
 let microphoneSender = null;
+let voiceEnabled = true;
 let ended = false;
 let controllerEnabled = true;
 let hostOnline = false;
@@ -78,7 +79,7 @@ async function boot() {
     config = configData;
     iceServers = configData.iceServers ?? [];
     applySession(sessionData);
-    $('btnMic').disabled = ended;
+    $('btnMic').disabled = ended || !voiceEnabled;
   } catch (err) {
     if (err.code === 'invalid_token') {
       fatal('Sessão não encontrada', 'Este link expirou ou a sessão já foi encerrada. Se você tinha tempo restante, fale com o suporte.');
@@ -161,6 +162,9 @@ function applySession(next) {
   session = next;
   if (typeof next.controllerEnabled === 'boolean') {
     setControllerEnabled(next.controllerEnabled);
+  }
+  if (typeof next.voiceEnabled === 'boolean') {
+    setVoiceEnabled(next.voiceEnabled);
   }
 
   if (previous?.endsAt && next.endsAt && next.endsAt > previous.endsAt) {
@@ -268,6 +272,10 @@ async function handleMessage(msg) {
 
     case 'player:control':
       setControllerEnabled(msg.enabled === true);
+      break;
+
+    case 'voice:control':
+      setVoiceEnabled(msg.enabled === true);
       break;
 
     case 'error':
@@ -429,13 +437,30 @@ async function enableAudioPlayback() {
 
 function updateMicrophoneButton(enabled) {
   const button = $('btnMic');
-  button.textContent = enabled ? 'Desligar microfone' : 'Ligar microfone';
+  button.textContent = !voiceEnabled
+    ? 'Voz bloqueada pelo ADM'
+    : enabled ? 'Desligar microfone' : 'Ligar microfone';
   button.classList.toggle('btn-primary', enabled);
   button.setAttribute('aria-pressed', String(enabled));
+  button.disabled = ended || !voiceEnabled;
+}
+
+function setVoiceEnabled(enabled) {
+  voiceEnabled = enabled;
+  if (!voiceEnabled && microphoneStream) {
+    const stream = microphoneStream;
+    microphoneStream = null;
+    microphoneSender?.replaceTrack(null).catch((err) => {
+      console.warn('Não foi possível interromper o envio do microfone.', err);
+    });
+    stream.getTracks().forEach((track) => track.stop());
+    microphoneSender = null;
+  }
+  updateMicrophoneButton(Boolean(microphoneStream));
 }
 
 async function toggleMicrophone() {
-  if (ended) return;
+  if (ended || !voiceEnabled) return;
   const button = $('btnMic');
   button.disabled = true;
 
@@ -450,7 +475,7 @@ async function toggleMicrophone() {
     stream.getTracks().forEach((track) => track.stop());
     microphoneSender = null;
     updateMicrophoneButton(false);
-    button.disabled = false;
+    button.disabled = ended || !voiceEnabled;
     return;
   }
 
@@ -467,6 +492,9 @@ async function toggleMicrophone() {
       },
       video: false,
     });
+    if (!voiceEnabled) {
+      throw new Error('O administrador bloqueou o chat de voz.');
+    }
 
     if (pc) {
       const audioTransceiver = pc.getTransceivers()
@@ -487,7 +515,7 @@ async function toggleMicrophone() {
     updateMicrophoneButton(false);
     toast(err.message || 'Não foi possível acessar o microfone.', 'danger', 6000);
   } finally {
-    button.disabled = false;
+    button.disabled = ended || !voiceEnabled;
   }
 }
 

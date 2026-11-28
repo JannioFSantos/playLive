@@ -48,6 +48,7 @@ import {
   leaveLobby,
   pickViewer,
   publicLive,
+  setLiveVoiceEnabled,
   stopLive,
   viewerStatus,
 } from './live.js';
@@ -304,6 +305,9 @@ app.post('/api/admin/action', asyncH(async (req, res) => {
       if (!live.enabled || !live.videoId) throw conflict('A live não está aberta.', 'live_disabled');
       return res.json({ ok: true, chat: clearLiveChat() });
     }
+
+    case 'live_voice_toggle':
+      return res.json({ ok: true, ...setLiveVoiceEnabled(payload.enabled) });
 
     case 'live_pick': {
       const picked = pickViewer(payload.pub, payload.minutes, payload.playerCount ?? 1);
