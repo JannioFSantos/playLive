@@ -547,16 +547,32 @@ test('live: modo multiplayer cria dois jogadores com slots e links separados', a
     playerCount: 3,
     minutes: 5,
   })).status, 400);
+  const endedSessionId = (await call('/api/admin/overview', { cookie })).data.session.id;
+  const hostMessagesBeforeAutoEnd = host.received.length;
   const autoEnd = await admin('end_session', { reason: 'time_up' });
   assert.equal(autoEnd.data.ended, true);
-  let autoSession = (await call('/api/admin/overview', { cookie })).data.session;
+  let autoSession;
+  await until(async () => {
+    autoSession = (await call('/api/admin/overview', { cookie })).data.session;
+    return autoSession.players.map((player) => player.name).join(',') === 'Aguardando,Extra';
+  });
   assert.deepEqual(autoSession.players.map((player) => player.name), ['Aguardando', 'Extra']);
+  const sessionHandoff = host.received.slice(hostMessagesBeforeAutoEnd)
+    .filter((message) => (
+      (message.type === 'session:ended' && message.sessionID === endedSessionId)
+      || (message.type === 'session:created' && message.session?.id === autoSession.id)
+    ))
+    .map((message) => message.type);
+  assert.deepEqual(sessionHandoff, ['session:ended', 'session:created']);
 
   await call('/api/live/join', { method: 'POST', body: { nick: 'Proximo' } });
   await call('/api/live/join', { method: 'POST', body: { nick: 'Depois' } });
   await admin('live_auto_queue', { enabled: true, playerCount: 1, minutes: 5 });
   await admin('end_session', { reason: 'time_up' });
-  autoSession = (await call('/api/admin/overview', { cookie })).data.session;
+  await until(async () => {
+    autoSession = (await call('/api/admin/overview', { cookie })).data.session;
+    return autoSession.players.map((player) => player.name).join(',') === 'Proximo';
+  });
   assert.deepEqual(autoSession.players.map((player) => player.name), ['Proximo']);
   assert.deepEqual((await call('/api/live')).data.queue, ['Depois']);
 

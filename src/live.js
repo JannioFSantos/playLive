@@ -440,7 +440,7 @@ bus.on('session:ended', ({ reason, session }) => {
   for (const playerId of playerIds) {
     if (playerId) lobby.delete(playerId);
   }
-  runLiveAutoQueue();
+  setImmediate(runLiveAutoQueue);
 });
 
 export function kickViewer(pub) {
