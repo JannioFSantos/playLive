@@ -407,6 +407,7 @@ test('live: modo multiplayer cria dois jogadores com slots e links separados', a
   const second = await admin('live_pick', { pub: biaPub, minutes: 10 });
   assert.equal(second.status, 200);
   assert.equal(second.data.playerSlot, 2);
+  await call('/api/live/join', { method: 'POST', body: { nick: 'Carol' } });
 
   const meAna = (await call(`/api/live/me?v=${ana.viewerId}`)).data;
   const meBia = (await call(`/api/live/me?v=${bia.viewerId}`)).data;
@@ -446,6 +447,20 @@ test('live: modo multiplayer cria dois jogadores com slots e links separados', a
   const overlayHello = overlay.received.find((message) => message.type === 'hello');
   assert.deepEqual(overlayHello.players, [{ slot: 1, name: 'Ana' }, { slot: 2, name: 'Bia' }]);
   assert.deepEqual(Object.keys(overlayHello.players[0]).sort(), ['name', 'slot']);
+  assert.equal(overlayHello.status, 'preparing');
+  assert.equal(overlayHello.endsAt, null);
+  assert.equal(overlayHello.nextPlayer, 'Carol');
+  assert.ok(Number.isFinite(overlayHello.serverNow));
+
+  host.ws.send(JSON.stringify({ type: 'stream:ready' }));
+  await until(() => overlay.received.some(
+    (message) => message.type === 'overlay:state' && message.status === 'playing',
+  ));
+  const playingOverlay = overlay.received.find(
+    (message) => message.type === 'overlay:state' && message.status === 'playing',
+  );
+  assert.ok(Number.isFinite(playingOverlay.endsAt));
+  assert.equal(playingOverlay.nextPlayer, 'Carol');
 
   assert.equal((await admin('live_voice_toggle')).status, 400);
   assert.equal((await admin('live_voice_toggle', { enabled: false })).data.enabled, false);
@@ -517,7 +532,7 @@ test('live: modo multiplayer cria dois jogadores com slots e links separados', a
     message.type === 'overlay:state'
     && JSON.stringify(message.players) === JSON.stringify([{ slot: 1, name: 'Ana' }])
   )));
-  assert.equal((await call(`/api/session?s=${encodeURIComponent(tokenAna)}`)).data.status, 'provisioning');
+  assert.equal((await call(`/api/session?s=${encodeURIComponent(tokenAna)}`)).data.status, 'active');
   assert.equal((await call(`/api/session?s=${encodeURIComponent(tokenBia)}`)).status, 401);
 
   const anaForfeit = await call('/api/session/forfeit', {

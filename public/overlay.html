@@ -31,7 +31,17 @@
       filter: drop-shadow(0 3px 8px rgb(0 0 0 / 55%));
     }
 
+    .session {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
     .heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
       width: fit-content;
       padding: 5px 10px;
       border: 1px solid rgb(255 255 255 / 15%);
@@ -41,6 +51,24 @@
       font-size: 11px;
       font-weight: 800;
       letter-spacing: 0.14em;
+    }
+
+    .clock {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+      color: #fff;
+      letter-spacing: normal;
+    }
+
+    .clock-label {
+      color: #a7adbb;
+      font-size: 9px;
+    }
+
+    .clock-value {
+      font-size: 14px;
+      font-variant-numeric: tabular-nums;
     }
 
     .players {
@@ -82,6 +110,26 @@
       white-space: nowrap;
     }
 
+    .next-player {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      width: fit-content;
+      padding: 7px 12px;
+      border: 1px solid rgb(255 255 255 / 15%);
+      border-radius: 7px;
+      background: rgb(8 10 16 / 88%);
+      color: #fff;
+      font-size: 13px;
+    }
+
+    .next-label {
+      color: #8df0a5;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+    }
+
     .hidden {
       display: none;
     }
@@ -89,8 +137,20 @@
 </head>
 <body>
   <section class="overlay hidden" id="overlay" aria-live="polite">
-    <div class="heading">JOGANDO AGORA</div>
-    <div class="players" id="players"></div>
+    <div class="session hidden" id="session">
+      <div class="heading">
+        <span id="sessionStatus">PREPARANDO</span>
+        <span class="clock hidden" id="sessionClock">
+          <span class="clock-label">RESTANTE</span>
+          <time class="clock-value" id="clockValue">--:--</time>
+        </span>
+      </div>
+      <div class="players" id="players"></div>
+    </div>
+    <div class="next-player hidden" id="nextPlayer">
+      <span class="next-label">A SEGUIR</span>
+      <span id="nextName"></span>
+    </div>
   </section>
   <script type="module" src="/assets/overlay.js"></script>
 </body>

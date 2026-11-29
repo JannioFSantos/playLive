@@ -77,7 +77,7 @@ O terminal mostra a **senha do painel** e a **chave do host** (se você não as 
 
 - No OBS, adicione uma **Fonte de navegador** e use a URL `https://SEU-DOMINIO/overlay`.
 - Defina o tamanho como **1920 × 1080** (ou igual à resolução da transmissão). A página tem fundo transparente; posicione a fonte na cena onde preferir.
-- O overlay mostra automaticamente os apelidos e as vagas (`J1`, `J2`) da sessão atual, atualiza quando alguém entra ou sai e desaparece quando não há jogadores.
+- O overlay mostra apelidos e vagas (`J1`, `J2`), o estado da sessão e o tempo restante. Também mostra o próximo apelido da fila; atualiza automaticamente quando a sessão ou a fila muda.
 
 Regras que o sistema aplica:
 

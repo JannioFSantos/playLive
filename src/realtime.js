@@ -12,7 +12,7 @@ import {
   sessionView,
 } from './sessions.js';
 import { isAdminRequest } from './security.js';
-import { liveVoiceEnabled } from './live.js';
+import { liveVoiceEnabled, publicLive } from './live.js';
 
 /**
  * Protocolo (JSON, um por mensagem):
@@ -98,6 +98,19 @@ export function attachRealtime(server) {
     return [{ slot: 1, name: session.customer.name }];
   }
 
+  function overlayState() {
+    const session = store.data.session;
+    const active = Boolean(session && ACTIVE_STATUSES.includes(session.status));
+    const live = publicLive();
+    return {
+      players: overlayPlayers(),
+      status: active ? (session.status === 'active' ? 'playing' : 'preparing') : null,
+      endsAt: active && session.status === 'active' ? session.endsAt : null,
+      serverNow: now(),
+      nextPlayer: live.enabled ? (live.queue[0] ?? null) : null,
+    };
+  }
+
   function publicState() {
     return publicStatus();
   }
@@ -123,8 +136,9 @@ export function attachRealtime(server) {
     for (const ws of presence.viewers.keys()) send(ws, payload);
     if (presence.bridge) send(presence.bridge, payload);
     for (const admin of presence.admins) send(admin, payload);
+    const currentOverlayState = presence.overlays.size ? overlayState() : null;
     for (const overlay of presence.overlays) {
-      send(overlay, { type: 'overlay:state', players: overlayPlayers() });
+      send(overlay, { type: 'overlay:state', ...currentOverlayState });
     }
   }
 
@@ -465,7 +479,7 @@ export function attachRealtime(server) {
         case 'overlay': {
           client.meta.role = 'overlay';
           presence.overlays.add(client);
-          send(client, { type: 'hello', ok: true, role: 'overlay', players: overlayPlayers() });
+          send(client, { type: 'hello', ok: true, role: 'overlay', ...overlayState() });
           return;
         }
 
