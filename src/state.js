@@ -12,6 +12,11 @@ function initialState() {
     session: null,
     live: { enabled: false, videoId: null },
     voiceChatEnabled: true,
+    liveAutoQueue: {
+      enabled: false,
+      playerCount: 1,
+      minutes: config.defaultGuestMinutes,
+    },
     events: [],
     counters: { sessionsTotal: 0, minutesPlayed: 0 },
   };

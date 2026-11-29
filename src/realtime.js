@@ -173,6 +173,7 @@ export function attachRealtime(server) {
       if (presence.host === ws) {
         presence.host = null;
         setOnline('host', false);
+        bus.emit('availability:changed');
         relayToViewer({ type: 'host:offline' });
         broadcastToAdmins({ type: 'presence', presence: presenceSnapshot() });
         broadcastState(true);
@@ -180,6 +181,7 @@ export function attachRealtime(server) {
       if (presence.bridge === ws) {
         presence.bridge = null;
         setOnline('bridge', false);
+        bus.emit('availability:changed');
         broadcastToAdmins({ type: 'presence', presence: presenceSnapshot() });
         broadcastState(true);
       }
@@ -399,6 +401,7 @@ export function attachRealtime(server) {
           client.meta.role = 'host';
           presence.host = client;
           setOnline('host', true);
+          bus.emit('availability:changed');
 
           send(client, {
             type: 'hello',
@@ -427,6 +430,7 @@ export function attachRealtime(server) {
           client.meta.role = 'bridge';
           presence.bridge = client;
           setOnline('bridge', true);
+          bus.emit('availability:changed');
           send(client, { type: 'hello', ok: true, role: 'bridge', state: publicState() });
           broadcastToAdmins({ type: 'presence', presence: presenceSnapshot() });
           broadcastState(true);

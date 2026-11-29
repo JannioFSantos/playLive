@@ -166,13 +166,26 @@ function render() {
   $('sessionStream').textContent = session ? (session.streamReady ? 'sim' : 'não') : '—';
   const playerCount2 = $('playerCount2');
   const playerCount1 = $('playerCount1');
+  const autoQueue = live.autoQueue ?? { enabled: false, playerCount: 1, minutes: overview.config.defaultMinutes };
   playerCount2.disabled = !config.multiplayer || config.maxRemotePlayers < 2 || active;
   playerCount1.disabled = active;
   if (active) {
     playerCount1.checked = (session.maxPlayers ?? 1) === 1;
     playerCount2.checked = (session.maxPlayers ?? 1) === 2;
+  } else if (autoQueue.enabled) {
+    playerCount1.checked = autoQueue.playerCount === 1;
+    playerCount2.checked = autoQueue.playerCount === 2 && !playerCount2.disabled;
   } else if (playerCount2.disabled) {
     playerCount1.checked = true;
+  }
+  if (document.activeElement !== $('liveAutoPick')) {
+    $('liveAutoPick').checked = autoQueue.enabled;
+  }
+  $('liveAutoStatus').textContent = autoQueue.enabled
+    ? `Automático ativo · ${autoQueue.playerCount} jogador${autoQueue.playerCount === 1 ? '' : 'es'}`
+    : 'Automático desligado';
+  if (autoQueue.enabled && document.activeElement !== $('liveMinutes')) {
+    $('liveMinutes').value = autoQueue.minutes;
   }
   $('sessionPlayers').innerHTML = session?.players?.length
     ? session.players.map((player) => `
@@ -368,6 +381,39 @@ function renderLive() {
     : '<p class="tiny muted" style="margin: 0;">Ninguém na sala ainda.</p>';
 }
 
+async function saveAutoQueueSettings(enabled) {
+  try {
+    await api('/api/admin/action', {
+      method: 'POST',
+      body: {
+        action: 'live_auto_queue',
+        enabled,
+        playerCount: Number(document.querySelector('input[name="playerCount"]:checked')?.value ?? 1),
+        minutes: Number($('liveMinutes').value),
+      },
+    });
+    await load(true);
+  } catch (err) {
+    toast(err.message, 'danger');
+    await load(true);
+  }
+}
+
+$('liveAutoPick')?.addEventListener('change', async () => {
+  const checkbox = $('liveAutoPick');
+  checkbox.disabled = true;
+  await saveAutoQueueSettings(checkbox.checked);
+  checkbox.disabled = false;
+});
+
+document.querySelectorAll('input[name="playerCount"], #liveMinutes').forEach((input) => {
+  input.addEventListener('change', () => {
+    if (overview?.live?.autoQueue?.enabled) {
+      saveAutoQueueSettings(true);
+    }
+  });
+});
+
 $('liveUrl')?.addEventListener('input', () => { $('liveUrl').dataset.dirty = '1'; });
 
 document.addEventListener('click', async (event) => {
@@ -400,7 +446,9 @@ document.addEventListener('click', async (event) => {
       toast(result.playerSlot > 1
         ? `${result.nick} entrou como jogador ${result.playerSlot}; a sessão termina no horário já definido.`
         : result.playerCount > 1
-          ? `${result.nick} iniciou uma sessão para ${result.playerCount} jogadores. Escolha o segundo jogador da fila.`
+          ? overview.live.autoQueue?.enabled
+            ? `${result.nick} iniciou uma sessão para ${result.playerCount} jogadores; o próximo será escolhido automaticamente.`
+            : `${result.nick} iniciou uma sessão para ${result.playerCount} jogadores. Escolha o segundo jogador da fila.`
         : `${result.nick} vai jogar por ${result.minutes} min.`, 'green');
     } else if (kind === 'kick') {
       await api('/api/admin/action', { method: 'POST', body: { action: 'live_kick', pub: btn.dataset.pub } });

@@ -95,6 +95,7 @@ test('live: sala por apelido, dono escolhe, escolhido ganha acesso sem pagar', a
   const adminHtml = await (await fetch(`${base}/admin`)).text();
   assert.match(adminHtml, /id="liveStop"[^>]*>STOP<\/button>/);
   assert.match(adminHtml, /id="liveVoiceToggle"/);
+  assert.match(adminHtml, /id="liveAutoPick"/);
   const playHtml = await (await fetch(`${base}/play`)).text();
   assert.match(playHtml, /id="btnMic"/);
   const hostHtml = await (await fetch(`${base}/host`)).text();
@@ -526,5 +527,43 @@ test('live: modo multiplayer cria dois jogadores com slots e links separados', a
   assert.equal(onePlayerPick.data.playerCount, 1);
   assert.equal((await admin('live_pick', { pub: waitingPub, minutes: 5 })).status, 409);
   assert.ok(onePlayer.viewerId && blockedSecond.viewerId);
+
+  const extra = (await call('/api/live/join', {
+    method: 'POST',
+    body: { nick: 'Extra' },
+  })).data;
+  assert.equal((await call('/api/admin/overview', { cookie })).data.session.maxPlayers, 1);
+  assert.equal((await admin('live_auto_queue', {
+    enabled: true,
+    playerCount: 2,
+    minutes: 5,
+  })).data.autoQueue.enabled, true);
+  assert.deepEqual(
+    (await call('/api/admin/overview', { cookie })).data.session.players.map((player) => player.name),
+    ['Solo'],
+  );
+  assert.equal((await admin('live_auto_queue', {
+    enabled: true,
+    playerCount: 3,
+    minutes: 5,
+  })).status, 400);
+  const autoEnd = await admin('end_session', { reason: 'time_up' });
+  assert.equal(autoEnd.data.ended, true);
+  let autoSession = (await call('/api/admin/overview', { cookie })).data.session;
+  assert.deepEqual(autoSession.players.map((player) => player.name), ['Aguardando', 'Extra']);
+
+  await call('/api/live/join', { method: 'POST', body: { nick: 'Proximo' } });
+  await call('/api/live/join', { method: 'POST', body: { nick: 'Depois' } });
+  await admin('live_auto_queue', { enabled: true, playerCount: 1, minutes: 5 });
+  await admin('end_session', { reason: 'time_up' });
+  autoSession = (await call('/api/admin/overview', { cookie })).data.session;
+  assert.deepEqual(autoSession.players.map((player) => player.name), ['Proximo']);
+  assert.deepEqual((await call('/api/live')).data.queue, ['Depois']);
+
+  await call('/api/live/join', { method: 'POST', body: { nick: 'Final' } });
+  await admin('live_auto_queue', { enabled: false, playerCount: 1, minutes: 5 });
+  await admin('end_session', { reason: 'time_up' });
+  assert.equal((await call('/api/admin/overview', { cookie })).data.session.status, 'ended');
+  assert.deepEqual((await call('/api/live')).data.queue, ['Proximo', 'Depois', 'Final']);
   child.kill();
 });

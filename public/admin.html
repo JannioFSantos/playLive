@@ -73,6 +73,14 @@
                 <label class="tiny"><input type="radio" name="playerCount" id="playerCount1" value="1" checked /> 1 player WebRTC</label>
                 <label class="tiny"><input type="radio" name="playerCount" id="playerCount2" value="2" /> 2 players WebRTC</label>
               </div>
+              <div class="row">
+                <label style="display: flex; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; font-size: 14px;">
+                  <input type="checkbox" id="liveAutoPick" style="width: auto;" />
+                  Escolher automaticamente da fila
+                </label>
+                <span class="grow"></span>
+                <span class="badge" id="liveAutoStatus">Automático desligado</span>
+              </div>
               <div id="liveViewers" class="list"></div>
               <div class="row">
                 <span class="badge" id="liveChatStatus">Chat pausado</span>

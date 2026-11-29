@@ -4,7 +4,7 @@ import { bus } from './bus.js';
 import { ApiError, bad, conflict, notFound } from './errors.js';
 import { now } from './util.js';
 import { config } from './config.js';
-import { assertOnline } from './availability.js';
+import { assertOnline, availability } from './availability.js';
 import {
   ACTIVE_STATUSES,
   activeSession,
@@ -82,6 +82,7 @@ export function configureLive({ url, enabled }) {
     resetLiveChat(true);
   }
   bus.emit('state:changed');
+  runLiveAutoQueue();
   return liveSettings();
 }
 
@@ -163,6 +164,7 @@ export function joinLobby(nickInput) {
   };
   lobby.set(viewer.id, viewer);
   bus.emit('state:changed');
+  runLiveAutoQueue();
   return { viewerId: viewer.id, nick };
 }
 
@@ -242,11 +244,45 @@ export function adminLive(t = now()) {
     enabled: Boolean(settings.enabled),
     videoId: settings.videoId,
     voiceEnabled: liveVoiceEnabled(),
+    autoQueue: liveAutoQueueSettings(),
     chat: liveChatStatus(),
     viewers: [...lobby.values()]
       .sort((a, b) => a.joinedAt - b.joinedAt)
       .map((v) => ({ pub: v.pub, nick: v.nick, joinedAt: v.joinedAt })),
   };
+}
+
+export function liveAutoQueueSettings(state = store.data) {
+  const settings = state.liveAutoQueue ?? {};
+  return {
+    enabled: settings.enabled === true,
+    playerCount: settings.playerCount === 2 ? 2 : 1,
+    minutes: Number.isSafeInteger(settings.minutes)
+      ? settings.minutes
+      : config.defaultGuestMinutes,
+  };
+}
+
+export function setLiveAutoQueue({ enabled, playerCount, minutes }) {
+  if (typeof enabled !== 'boolean') {
+    throw bad('Estado inválido para a escolha automática.', 'invalid_auto_queue_state');
+  }
+  if (![1, 2].includes(playerCount)
+    || playerCount > config.maxRemotePlayers
+    || (playerCount > 1 && !config.multiplayer)) {
+    throw bad('Escolha 1 jogador ou habilite o modo de 2 jogadores.', 'invalid_player_count');
+  }
+  if (!Number.isSafeInteger(minutes) || minutes < 1 || minutes > config.maxGuestMinutes) {
+    throw bad(`Escolha de 1 a ${config.maxGuestMinutes} minutos.`, 'invalid_minutes');
+  }
+
+  store.mutate((state) => {
+    state.liveAutoQueue = { enabled, playerCount, minutes };
+    pushEvent(state, 'live.auto_queue', { enabled, playerCount, minutes });
+  });
+  bus.emit('state:changed');
+  if (enabled) runLiveAutoQueue();
+  return liveAutoQueueSettings();
 }
 
 export function liveVoiceEnabled(state = store.data) {
@@ -306,6 +342,49 @@ export function pickViewer(pub, minutesInput, playerCountInput = 1) {
   return { nick: viewer.nick, minutes, playerSlot: 1, playerCount };
 }
 
+let autoQueueRunning = false;
+
+export function runLiveAutoQueue() {
+  if (autoQueueRunning) return;
+  const autoQueue = liveAutoQueueSettings();
+  const settings = liveSettings();
+  if (!autoQueue.enabled || !settings.enabled || !settings.videoId || !availability().ready) return;
+
+  autoQueueRunning = true;
+  try {
+    prune();
+    let target = activeSession();
+    let targetLimit = target ? target.maxPlayers ?? 1 : autoQueue.playerCount;
+    let added = 0;
+
+    while (!target || (target.players?.length ?? 1) < targetLimit) {
+      const playerIds = new Set((target?.players ?? []).map((player) => player.viewerId));
+      if (target && !Array.isArray(target.players) && target.guestViewerId) {
+        playerIds.add(target.guestViewerId);
+      }
+      const next = [...lobby.values()]
+        .filter((viewer) => !playerIds.has(viewer.id))
+        .sort((a, b) => a.joinedAt - b.joinedAt)[0];
+      if (!next) break;
+
+      const previousCount = target?.players?.length ?? (target ? 1 : 0);
+      pickViewer(next.pub, autoQueue.minutes, target ? 1 : autoQueue.playerCount);
+      target = activeSession();
+      if (!target) break;
+      targetLimit = target.maxPlayers ?? 1;
+      const nextCount = target.players?.length ?? 1;
+      if (nextCount <= previousCount) break;
+      added += 1;
+    }
+
+    if (added) bus.emit('state:changed');
+  } catch (err) {
+    console.error('[live:auto-queue] Falha ao escolher da fila automaticamente:', err);
+  } finally {
+    autoQueueRunning = false;
+  }
+}
+
 function advanceAfterPlayerTimeout({ session, players }) {
   const t = now();
   for (const player of players) {
@@ -347,6 +426,22 @@ function advanceAfterPlayerTimeout({ session, players }) {
 }
 
 bus.on('session:players_timed_out', advanceAfterPlayerTimeout);
+bus.on('availability:changed', runLiveAutoQueue);
+bus.on('session:player_ended', ({ player }) => {
+  if (!liveAutoQueueSettings().enabled) return;
+  if (player?.viewerId) lobby.delete(player.viewerId);
+  runLiveAutoQueue();
+});
+bus.on('session:ended', ({ reason, session }) => {
+  if (!liveAutoQueueSettings().enabled || !['time_up', 'forfeited', 'admin'].includes(reason)) return;
+  const playerIds = Array.isArray(session?.players)
+    ? session.players.map((player) => player.viewerId)
+    : [session?.guestViewerId];
+  for (const playerId of playerIds) {
+    if (playerId) lobby.delete(playerId);
+  }
+  runLiveAutoQueue();
+});
 
 export function kickViewer(pub) {
   for (const [key, v] of lobby) {

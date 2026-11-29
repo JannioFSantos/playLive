@@ -48,6 +48,8 @@ import {
   leaveLobby,
   pickViewer,
   publicLive,
+  runLiveAutoQueue,
+  setLiveAutoQueue,
   setLiveVoiceEnabled,
   stopLive,
   viewerStatus,
@@ -309,8 +311,12 @@ app.post('/api/admin/action', asyncH(async (req, res) => {
     case 'live_voice_toggle':
       return res.json({ ok: true, ...setLiveVoiceEnabled(payload.enabled) });
 
+    case 'live_auto_queue':
+      return res.json({ ok: true, autoQueue: setLiveAutoQueue(payload) });
+
     case 'live_pick': {
       const picked = pickViewer(payload.pub, payload.minutes, payload.playerCount ?? 1);
+      runLiveAutoQueue();
       bus.emit('state:changed');
       return res.json({ ok: true, ...picked });
     }
