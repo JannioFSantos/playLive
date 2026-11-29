@@ -391,6 +391,7 @@ function runCommand(cmd) {
 app.get('/', (_req, res) => res.sendFile(path.join(config.publicDir, 'index.html')));
 app.get('/play', (_req, res) => res.sendFile(path.join(config.publicDir, 'play.html')));
 app.get('/host', (_req, res) => res.sendFile(path.join(config.publicDir, 'host.html')));
+app.get('/overlay', (_req, res) => res.sendFile(path.join(config.publicDir, 'overlay.html')));
 app.get('/admin', (_req, res) => res.sendFile(path.join(config.publicDir, 'admin.html')));
 app.use(staticFiles(config.publicDir));
 

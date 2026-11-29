@@ -101,6 +101,9 @@ test('live: sala por apelido, dono escolhe, escolhido ganha acesso sem pagar', a
   const hostHtml = await (await fetch(`${base}/host`)).text();
   assert.match(hostHtml, /id="voiceStatus"/);
   assert.match(hostHtml, /id="btnVoiceOutput"/);
+  const overlayHtml = await (await fetch(`${base}/overlay`)).text();
+  assert.match(overlayHtml, /id="players"/);
+  assert.match(overlayHtml, /background: transparent/);
 
   const login = await call('/api/admin/login', { method: 'POST', body: { password: PASSWORD } });
   const cookie = login.headers.get('set-cookie').split(';')[0];
@@ -438,7 +441,11 @@ test('live: modo multiplayer cria dois jogadores com slots e links separados', a
   const bridge = await connectRole('bridge', { key: hostKey });
   const viewerAna = await connectRole('viewer', { token: tokenAna });
   const viewerBia = await connectRole('viewer', { token: tokenBia });
+  const overlay = await connectRole('overlay');
   assert.equal(viewerAna.received.find((message) => message.type === 'hello').voiceEnabled, true);
+  const overlayHello = overlay.received.find((message) => message.type === 'hello');
+  assert.deepEqual(overlayHello.players, [{ slot: 1, name: 'Ana' }, { slot: 2, name: 'Bia' }]);
+  assert.deepEqual(Object.keys(overlayHello.players[0]).sort(), ['name', 'slot']);
 
   assert.equal((await admin('live_voice_toggle')).status, 400);
   assert.equal((await admin('live_voice_toggle', { enabled: false })).data.enabled, false);
@@ -506,6 +513,10 @@ test('live: modo multiplayer cria dois jogadores com slots e links separados', a
   });
   assert.equal(biaForfeit.data.ended, false);
   await until(() => viewerBia.received.some((message) => message.type === 'session:ended'));
+  await until(() => overlay.received.some((message) => (
+    message.type === 'overlay:state'
+    && JSON.stringify(message.players) === JSON.stringify([{ slot: 1, name: 'Ana' }])
+  )));
   assert.equal((await call(`/api/session?s=${encodeURIComponent(tokenAna)}`)).data.status, 'provisioning');
   assert.equal((await call(`/api/session?s=${encodeURIComponent(tokenBia)}`)).status, 401);
 

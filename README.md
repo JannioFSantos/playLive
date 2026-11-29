@@ -73,6 +73,12 @@ O terminal mostra a **senha do painel** e a **chave do host** (se você não as 
 - O host reproduz a voz recebida na saída de áudio padrão do PC. Para incluí-la na live, configure o OBS para capturar essa saída com **Áudio do desktop/Captura de saída de áudio** ou capture o aplicativo Chrome/Edge que está aberto em `/host`.
 - Se o navegador bloquear a reprodução automática no `/host`, clique em **Ativar reprodução de voz**. Use fones para reduzir eco e confirme o medidor do OBS antes de entrar ao vivo.
 
+### Overlay dos jogadores no OBS
+
+- No OBS, adicione uma **Fonte de navegador** e use a URL `https://SEU-DOMINIO/overlay`.
+- Defina o tamanho como **1920 × 1080** (ou igual à resolução da transmissão). A página tem fundo transparente; posicione a fonte na cena onde preferir.
+- O overlay mostra automaticamente os apelidos e as vagas (`J1`, `J2`) da sessão atual, atualiza quando alguém entra ou sai e desaparece quando não há jogadores.
+
 Regras que o sistema aplica:
 
 - Só **uma pessoa joga por vez**.

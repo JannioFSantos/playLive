@@ -48,6 +48,7 @@ export function attachRealtime(server) {
     viewer: null,
     viewers: new Map(),
     admins: new Set(),
+    overlays: new Set(),
   };
   let lastPublicBroadcast = 0;
   let pendingBroadcast = null;
@@ -88,6 +89,15 @@ export function attachRealtime(server) {
     };
   }
 
+  function overlayPlayers() {
+    const session = store.data.session;
+    if (!session || !ACTIVE_STATUSES.includes(session.status)) return [];
+    if (Array.isArray(session.players)) {
+      return session.players.map(({ slot, name }) => ({ slot, name }));
+    }
+    return [{ slot: 1, name: session.customer.name }];
+  }
+
   function publicState() {
     return publicStatus();
   }
@@ -113,6 +123,9 @@ export function attachRealtime(server) {
     for (const ws of presence.viewers.keys()) send(ws, payload);
     if (presence.bridge) send(presence.bridge, payload);
     for (const admin of presence.admins) send(admin, payload);
+    for (const overlay of presence.overlays) {
+      send(overlay, { type: 'overlay:state', players: overlayPlayers() });
+    }
   }
 
   function broadcastToAdmins(message) {
@@ -215,6 +228,7 @@ export function attachRealtime(server) {
         broadcastToAdmins({ type: 'presence', presence: presenceSnapshot() });
       }
       presence.admins.delete(ws);
+      presence.overlays.delete(ws);
     });
 
     // Limite de comandos por conexão (um cliente malicioso não inunda a ponte).
@@ -445,6 +459,13 @@ export function attachRealtime(server) {
           presence.admins.add(client);
           send(client, { type: 'hello', ok: true, role: 'admin', state: publicState() });
           broadcastToAdmins({ type: 'presence', presence: presenceSnapshot() });
+          return;
+        }
+
+        case 'overlay': {
+          client.meta.role = 'overlay';
+          presence.overlays.add(client);
+          send(client, { type: 'hello', ok: true, role: 'overlay', players: overlayPlayers() });
           return;
         }
 
