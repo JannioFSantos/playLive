@@ -58,7 +58,7 @@ O terminal mostra a **senha do painel** e a **chave do host** (se você não as 
 
 1. **Ligue o PC do jogo** e abra `https://SEU-DOMINIO/host`. Informe a chave do host. Escolha a fonte:
    - *Placa de captura (Xbox)*: selecione a placa e o áudio, clique em **Iniciar captura da placa**.
-   - *Janela do PC*: abra o jogo, clique em **Escolher janela do jogo** e marque **compartilhar áudio**. Esse clique é manual (o navegador não deixa automatizar) e a janela precisa ficar visível.
+   - *Janela do PC*: abra o jogo, clique em **Escolher janela do jogo** e marque **compartilhar áudio**. Esse clique é manual (o navegador não deixa automatizar) e a janela precisa ficar visível. Se o jogo só roda em **tela cheia exclusiva**, a janela não aparece na lista — use **Tela inteira** no seletor ou a **câmera virtual do OBS** (veja [Jogo em tela cheia](#jogo-em-tela-cheia-fullscreen)).
 2. **(Jogos de PC)** inicie a ponte de controle no mesmo PC: `start-bridge.bat`. O painel passa a mostrar *Ponte de controle: online*.
 3. **Comece a live** no YouTube (OBS) como sempre.
 4. No `/admin`, cole o link da live, marque **Abrir sala para jogar** e salve. Divulgue `https://SEU-DOMINIO/` no chat e na descrição.
@@ -96,6 +96,32 @@ Uma placa de captura só atende **um programa por vez**. Se o OBS (que transmite
 - Use a **câmera virtual do OBS** como fonte no `/host` (selecione-a na lista de câmeras), ou
 - use um **splitter HDMI** com duas placas, ou
 - no caso de jogo de PC, use **captura de janela** no host e uma captura separada no OBS.
+
+## Jogo em tela cheia (fullscreen)
+
+O seletor do Chrome/Edge no Windows **não lista janelas em tela cheia exclusiva** (DirectX). Se o jogo não aparecer em **Janela do PC**, use uma destas saídas:
+
+- No seletor, escolha a aba **Tela inteira** e o monitor do jogo — funciona mesmo em fullscreen exclusivo.
+- Ou capture pelo **OBS** e publique a **câmera virtual** no `/host`. É o caminho mais estável e não depende do modo de tela do jogo.
+
+### Câmera virtual do OBS no host
+
+1. No OBS, adicione **Captura de Jogo** apontando para o jogo.
+2. Em **Configurações → Vídeo**, use **1920×1080** e **60 FPS** na tela base e na saída.
+3. Em **Controles**, clique em **Iniciar Câmera Virtual**.
+4. No `/host`, escolha **Placa de captura**, clique em **Detectar dispositivos** e selecione **OBS Virtual Camera** (1080p, 60 FPS).
+5. Clique em **Iniciar captura da placa**.
+
+A câmera virtual leva **só vídeo**. Para o áudio do jogo:
+
+1. Instale o [VB-Audio Virtual Cable](https://vb-audio.com/Cable/).
+2. No OBS, em **Configurações → Áudio → Avançado**, defina **Dispositivo de monitoramento** como `CABLE Input`.
+3. Na mesa de áudio, abra **Avançado de áudio** da fonte do jogo e marque **Monitorar e sair**.
+4. No `/host`, selecione `CABLE Output (VB-Audio Virtual Cable)` como áudio.
+
+> Sem instalar nada: habilite **Mixagem estéreo** no Windows e escolha-a como áudio no `/host`.
+
+**Cuidados:** mantenha o OBS aberto com a câmera virtual ligada (se fechar, a captura cai); a câmera virtual adiciona ~100–300 ms de latência e não passa HDR — mantenha jogo e OBS em SDR; não capture a prévia do OBS pelo modo **Janela do PC** (inclui a interface e adiciona latência).
 
 ## Configuração (variáveis de ambiente)
 
@@ -235,6 +261,7 @@ Sem Docker: `node --env-file-if-exists=.env src/server.js` atrás de um proxy co
 | Não consigo participar do chat | Entre na fila da página inicial; se o chat estiver pausado, peça ao host para reabri-lo no `/admin`. |
 | O player do YouTube não aparece | Confira se a live está aberta e se a incorporação está permitida. |
 | `/host` não lista a placa | A placa precisa ser UVC; outro programa (OBS) pode estar usando-a. |
+| `/host` não lista a janela do jogo | Jogo em **tela cheia exclusiva** não aparece na lista de janelas: use **Tela inteira** no seletor ou a **câmera virtual do OBS** ([Jogo em tela cheia](#jogo-em-tela-cheia-fullscreen)). |
 
 ## Testes
 
