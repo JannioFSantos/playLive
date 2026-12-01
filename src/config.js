@@ -69,3 +69,14 @@ export const config = {
   trustProxy: env('TRUST_PROXY', '0') === '1',
   debug: env('DEBUG', '0') === '1',
 };
+
+/**
+ * Gera uma nova chave do host, grava em data/host-key.txt e passa a usá-la.
+ * `envManaged` avisa que HOST_KEY veio do ambiente e volta a valer no restart.
+ */
+export function rotateHostKey() {
+  const secret = crypto.randomBytes(32).toString('base64url');
+  fs.writeFileSync(path.join(dataDir, 'host-key.txt'), secret, { mode: 0o600 });
+  config.hostKey = secret;
+  return { hostKey: secret, envManaged: Boolean(env('HOST_KEY')) };
+}

@@ -2,7 +2,7 @@ import http from 'node:http';
 import { exec } from 'node:child_process';
 import path from 'node:path';
 
-import { config } from './config.js';
+import { config, rotateHostKey } from './config.js';
 import { createApp, jsonBody, staticFiles } from './web.js';
 import { store, pushEvent } from './state.js';
 import { bus } from './bus.js';
@@ -364,6 +364,14 @@ app.post('/api/admin/action', asyncH(async (req, res) => {
       store.mutate((state) => pushEvent(state, 'admin.reset', {}, 'warn'));
       bus.emit('state:changed');
       return res.json({ ok: true });
+    }
+
+    case 'rotate_host_key': {
+      const { hostKey, envManaged } = rotateHostKey();
+      const closed = realtime.revokeHostKey();
+      store.mutate((state) => pushEvent(state, 'admin.host_key_rotated', { closed }, 'warn'));
+      bus.emit('state:changed');
+      return res.json({ ok: true, hostKey, envManaged, closed });
     }
 
     default:

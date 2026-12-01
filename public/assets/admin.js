@@ -52,6 +52,23 @@ function enterDashboard() {
 /* Login                                                              */
 /* ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ */
+/* Chave do host                                                      */
+/* ------------------------------------------------------------------ */
+
+function showHostKey(hostKey, note = '') {
+  const box = $('hostKeyBox');
+  box.classList.remove('hidden');
+  box.innerHTML = `<div class="row between" style="gap: 8px;">
+    <span id="keyValue" style="word-break: break-all;">${esc(hostKey)}</span>
+    <button class="btn btn-ghost btn-sm" id="btnCopyKey">copiar</button>
+  </div>${note ? `<p class="tiny" style="margin: 8px 0 0; color: #ffcf7a;">${esc(note)}</p>` : ''}`;
+  $('btnCopyKey').addEventListener('click', async () => {
+    const ok = await copyText(hostKey);
+    toast(ok ? 'Chave copiada.' : 'Copie manualmente.', ok ? 'green' : 'warn');
+  });
+}
+
 function bindStaticUI() {
   $('loginForm').addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -78,18 +95,27 @@ function bindStaticUI() {
   $('btnRevealKey').addEventListener('click', async () => {
     try {
       const { hostKey } = await api('/api/admin/host-key');
-      const box = $('hostKeyBox');
-      box.classList.remove('hidden');
-      box.innerHTML = `<div class="row between" style="gap: 8px;">
-        <span id="keyValue" style="word-break: break-all;">${esc(hostKey)}</span>
-        <button class="btn btn-ghost btn-sm" id="btnCopyKey">copiar</button>
-      </div>`;
-      $('btnCopyKey').addEventListener('click', async () => {
-        const ok = await copyText(hostKey);
-        toast(ok ? 'Chave copiada.' : 'Copie manualmente.', ok ? 'green' : 'warn');
-      });
+      showHostKey(hostKey);
     } catch (err) {
       toast(err.message, 'danger');
+    }
+  });
+
+  $('btnRotateKey').addEventListener('click', async () => {
+    if (!confirm('Gerar uma nova chave do host? O /host e a ponte abertos agora serão desconectados e precisarão da nova chave. Quem estava conectado perde o acesso até colar a chave nova.')) return;
+    const btn = $('btnRotateKey');
+    btn.disabled = true;
+    try {
+      const result = await api('/api/admin/action', { method: 'POST', body: { action: 'rotate_host_key' } });
+      showHostKey(result.hostKey, result.envManaged
+        ? 'HOST_KEY está definida no ambiente: esta chave vale só até reiniciar o servidor. Atualize o HOST_KEY no .env para torná-la permanente.'
+        : '');
+      toast('Chave renovada. Reconecte o /host e a ponte com a chave nova.', 'green');
+      await load(true);
+    } catch (err) {
+      toast(err.message, 'danger');
+    } finally {
+      btn.disabled = false;
     }
   });
 

@@ -501,6 +501,21 @@ export function attachRealtime(server) {
     };
   }
 
+  /** Derruba o host e a ponte abertos, que autenticaram com a chave anterior. */
+  function revokeHostKey() {
+    const closed = { host: Boolean(presence.host), bridge: Boolean(presence.bridge) };
+    for (const socket of [presence.host, presence.bridge]) {
+      if (!socket) continue;
+      send(socket, {
+        type: 'error',
+        code: 'host_key_rotated',
+        message: 'A chave do host foi renovada. Reconecte com a nova chave.',
+      });
+      closeSocket(socket, 4003, 'host_key_rotated');
+    }
+    return closed;
+  }
+
   /* --------------------------- heartbeat ----------------------------- */
 
   const heartbeat = setInterval(() => {
@@ -601,5 +616,5 @@ export function attachRealtime(server) {
 
   bus.on('event', (entry) => broadcastToAdmins({ type: 'event', entry }));
 
-  return { presence: presenceSnapshot, wss };
+  return { presence: presenceSnapshot, revokeHostKey, wss };
 }

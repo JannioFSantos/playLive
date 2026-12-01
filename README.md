@@ -131,7 +131,7 @@ A câmera virtual leva **só vídeo**. Para o áudio do jogo:
 | `BASE_URL` | `http://localhost:PORT` | URL pública (links de jogo). Em produção use `https://...`. |
 | `DATA_DIR` | `./data` | Estado, configuração da live e segredos. |
 | `DOMAIN` | — | Domínio público usado pelo Docker Compose com Caddy (sem `https://`). |
-| `HOST_KEY` | gerada | Chave do host e da ponte. Vazia = gerada e guardada em `data/host-key.txt`. |
+| `HOST_KEY` | gerada | Chave do host e da ponte. Vazia = gerada e guardada em `data/host-key.txt`; o botão **renovar chave** do `/admin` gera outra. Com `HOST_KEY` definida, a chave renovada vale só até reiniciar — atualize o `.env`. |
 | `ADMIN_PASSWORD` | gerada | Senha do `/admin`. Vazia = gerada e guardada em `data/admin-password.txt`. |
 | `MAX_MINUTES` | `60` | Máximo de minutos por pessoa. |
 | `DEFAULT_MINUTES` | `10` | Valor sugerido no painel. |
@@ -192,6 +192,8 @@ No `/play`, abra **stats**. As linhas *comandos P2P* e *comandos WS* mostram o t
 5. O `/admin` mostra *Ponte de controle: online*.
 
 Alternativa: baixe o lançador portátil **`PlayLivePonte.exe`** pelo botão **⬇ Ponte** no topo do `/admin`. Ele embute os arquivos da ponte e, na primeira execução, pede a URL do servidor e a `HOST_KEY` (Node 22+ e Python 3 ainda precisam estar instalados).
+
+Se a chave do host vazar, clique em **renovar chave** no `/admin`: a troca é imediata, o `/host` e a ponte abertos são desconectados e passam a exigir a nova (copie a chave mostrada no painel e cole nos dois).
 
 Detalhes: os comandos só valem **durante a sessão ativa**; ao encerrar, perder conexão ou ficar 3 s sem sinal, todos os botões são soltos. Para testar sem driver (ou fora do Windows): `npm run bridge:dry`. O layout esperado é o *standard* do navegador (Xbox, PS4/PS5 e a maioria dos controles no Chrome/Edge).
 
