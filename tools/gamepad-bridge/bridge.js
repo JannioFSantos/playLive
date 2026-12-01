@@ -44,6 +44,15 @@ const BACKOFF_MAX_MS = 10_000;
 const DEFAULT_LOCAL_PORT = 8765;
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
+/** Origem de uma página servida pelo próprio PC (qualquer porta). */
+function isLoopbackOrigin(origin) {
+  try {
+    return LOCAL_HOSTS.has(new URL(origin).hostname);
+  } catch {
+    return false;
+  }
+}
+
 /** Origem do site a partir da URL do servidor (wss://x/ws → https://x). */
 export function originFromServerUrl(url) {
   try {
@@ -388,12 +397,44 @@ export function createBridge({
     // Navegadores sempre enviam Origin; programas locais (sem Origin) já têm
     // acesso à máquina, então só a origem de um site precisa ser conferida.
     if (!origin) return true;
-    return origins.has(origin);
+    if (origins.has(origin)) return true;
+    // Página servida pelo próprio PC (ex.: /host em http://localhost:8080) não
+    // pode ser um site remoto; o Host header continua barrando DNS rebinding.
+    return isLoopbackOrigin(origin);
+  }
+
+  // O /host tenta reabrir o canal a cada poucos segundos: evita repetir a
+  // mesma mensagem e poluir o console.
+  const lastLogAt = new Map();
+  function logThrottled(text) {
+    const t = Date.now();
+    if (t - (lastLogAt.get(text) ?? 0) < 10_000) return;
+    lastLogAt.set(text, t);
+    log(text);
   }
 
   function startLocal() {
     if (localPort === null || localPort === undefined || localServer) return Promise.resolve(0);
-    const httpServer = http.createServer((_req, res) => {
+    const httpServer = http.createServer((req, res) => {
+      // Chrome/Edge exigem uma "permissão de rede local" quando quem abre a
+      // página é um site https. Antes do WebSocket, o navegador manda este
+      // preflight; sem estas respostas o canal local é bloqueado.
+      const origin = req.headers.origin;
+      if (req.method === 'OPTIONS' && origin && originAllowed(origin)) {
+        const headers = {
+          'Access-Control-Allow-Origin': origin,
+          'Access-Control-Allow-Methods': 'GET, OPTIONS',
+          'Access-Control-Allow-Headers': req.headers['access-control-request-headers'] ?? '*',
+          'Access-Control-Max-Age': '600',
+          Vary: 'Origin',
+        };
+        if (req.headers['access-control-request-private-network'] === 'true') {
+          headers['Access-Control-Allow-Private-Network'] = 'true';
+        }
+        res.writeHead(204, headers);
+        res.end();
+        return;
+      }
       res.writeHead(404, { 'Content-Type': 'text/plain' });
       res.end('Ponte de controle local.');
     });
@@ -408,7 +449,12 @@ export function createBridge({
     httpServer.on('upgrade', (req, socket, head) => {
       const hostName = String(req.headers.host ?? '').replace(/:\d+$/, '');
       if (!LOCAL_HOSTS.has(hostName) || !originAllowed(req.headers.origin)) {
-        log(`Canal local recusou uma origem não autorizada (${req.headers.origin ?? 'sem origem'}).`);
+        logThrottled(
+          `Canal local recusou uma conexão (origem ${req.headers.origin ?? 'sem origem'}, ` +
+          `host ${hostName || 'sem host'}). Aceitas: ${[...origins].join(', ') || 'nenhuma'} ` +
+          '(e qualquer origem em localhost/127.0.0.1). Se o /host está em outro endereço, ' +
+          'inclua-o em BRIDGE_ALLOWED_ORIGINS.',
+        );
         socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
         socket.destroy();
         return;
@@ -418,7 +464,11 @@ export function createBridge({
 
     wss.on('connection', (client) => {
       let authed = false;
-      const hello = setTimeout(() => { if (!authed) client.close(4401, 'hello'); }, 5000);
+      const hello = setTimeout(() => {
+        if (authed) return;
+        logThrottled('Canal local: o cliente não enviou a chave a tempo.');
+        client.close(4401, 'hello');
+      }, 5000);
       client.on('message', (raw) => {
         let msg;
         try {
@@ -428,6 +478,7 @@ export function createBridge({
         }
         if (!authed) {
           if (msg.type !== 'hello' || !safeEqual(String(msg.key ?? ''), key)) {
+            logThrottled('Canal local recusou a chave do host. Confira se o /host usa a mesma HOST_KEY da ponte.');
             client.close(4401, 'chave');
             return;
           }
@@ -546,9 +597,14 @@ function parseArgs(argv) {
   return args;
 }
 
-function resolveUrl(raw) {
+/**
+ * Normaliza a URL do servidor: `http(s)` → `ws(s)`, sem barras repetidas no
+ * caminho (senão `wss://host//ws` chega ao servidor como `//ws` e dá 404).
+ */
+export function resolveUrl(raw) {
   const value = raw || `ws://localhost:${process.env.PORT || 8080}/ws`;
-  return value.replace(/^http/i, 'ws');
+  const scheme = value.replace(/^http/i, 'ws');
+  return scheme.replace(/(^[a-z][a-z0-9+.-]*:\/\/[^/]+)\/{2,}/i, '$1/');
 }
 
 function resolveKey(explicit) {

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { isNeutral } from '../tools/gamepad-bridge/mapping.js';
-import { createBridge, originFromServerUrl } from '../tools/gamepad-bridge/bridge.js';
+import { createBridge, originFromServerUrl, resolveUrl } from '../tools/gamepad-bridge/bridge.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 8187;
@@ -98,6 +98,18 @@ function rawUpgrade(port, headers) {
   });
 }
 
+/** Requisição HTTP simples (ex.: preflight de rede local); devolve status e cabeçalhos. */
+function rawRequest(port, method, headers) {
+  return new Promise((resolve) => {
+    const req = http.request({ host: '127.0.0.1', port, path: '/local', method, headers }, (res) => {
+      res.resume();
+      resolve({ status: res.statusCode, headers: res.headers });
+    });
+    req.on('error', () => resolve({ status: 0, headers: {} }));
+    req.end();
+  });
+}
+
 function recordingSink() {
   const calls = [];
   return {
@@ -143,6 +155,13 @@ test('originFromServerUrl deriva a origem do site a partir da URL do WebSocket',
   assert.equal(originFromServerUrl('wss://live.exemplo.com/ws'), 'https://live.exemplo.com');
   assert.equal(originFromServerUrl('ws://localhost:8080/ws'), 'http://localhost:8080');
   assert.equal(originFromServerUrl('lixo'), null);
+});
+
+test('resolveUrl troca http por ws e remove barras repetidas do caminho', () => {
+  assert.equal(resolveUrl('https://live.exemplo.com/ws'), 'wss://live.exemplo.com/ws');
+  assert.equal(resolveUrl('wss://live.exemplo.com//ws'), 'wss://live.exemplo.com/ws');
+  assert.equal(resolveUrl('wss://live.exemplo.com///ws'), 'wss://live.exemplo.com/ws');
+  assert.equal(resolveUrl(undefined), `ws://localhost:${process.env.PORT || 8080}/ws`);
 });
 
 test('canal local: só aceita o site certo, a chave certa e respeita a sessão do servidor', async () => {
@@ -199,8 +218,21 @@ test('canal local: só aceita o site certo, a chave certa e respeita a sessão d
 
   // --- segurança do canal local ---
   assert.equal(await rawUpgrade(localPort, { Origin: `http://127.0.0.1:${PORT}` }), 101, 'origem do site é aceita');
+  assert.equal(await rawUpgrade(localPort, { Origin: 'http://localhost:8080' }), 101, 'página servida pelo próprio PC é aceita');
   assert.equal(await rawUpgrade(localPort, { Origin: 'https://site-malicioso.example' }), 403, 'outra origem é recusada');
   assert.equal(await rawUpgrade(localPort, { Host: `rebind.example:${localPort}` }), 403, 'Host estranho (DNS rebinding) é recusado');
+
+  // Preflight de "acesso à rede local" (site https → ws://127.0.0.1).
+  const preflight = await rawRequest(localPort, 'OPTIONS', {
+    Origin: `http://127.0.0.1:${PORT}`,
+    'Access-Control-Request-Method': 'GET',
+    'Access-Control-Request-Private-Network': 'true',
+  });
+  assert.equal(preflight.status, 204, 'preflight de rede local é respondido');
+  assert.equal(preflight.headers['access-control-allow-origin'], `http://127.0.0.1:${PORT}`);
+  assert.equal(preflight.headers['access-control-allow-private-network'], 'true');
+  const blocked = await rawRequest(localPort, 'OPTIONS', { Origin: 'https://site-malicioso.example' });
+  assert.equal(blocked.status, 404, 'preflight de origem estranha não é liberado');
 
   const wrongKey = openWS(`ws://127.0.0.1:${localPort}/local`);
   await wrongKey.opened;

@@ -36,6 +36,8 @@ const LOCAL_PORT = Number(params.get('bridgePort') || localStorage.getItem('pl_b
 let local = null;
 let localReady = false;
 let localTimer = null;
+let localLastError = '';
+let localHintShown = false;
 const lastInputSeq = new Map();
 const inputStats = { p2p: 0, dropped: 0 };
 
@@ -258,9 +260,28 @@ async function handleMessage(msg) {
 /* Comandos por P2P (DataChannel) → ponte local                       */
 /* ------------------------------------------------------------------ */
 
-function setLocalBadge(ready) {
+function setLocalBadge(ready, reason = '') {
   $('localDot').className = `dot ${ready ? 'live' : 'off'}`;
   $('localText').textContent = ready ? 'ponte local: online' : 'ponte local: offline';
+  const badge = $('localBadge');
+  if (badge) {
+    const url = `ws://127.0.0.1:${LOCAL_PORT}/local`;
+    badge.title = ready ? `Canal local ativo em ${url}` : `Sem canal local em ${url}${reason ? ` — ${reason}` : ''}`;
+  }
+}
+
+/** Explica, em português, por que o canal local não abriu (o erro do browser é mudo). */
+function localFailureHint(event) {
+  const url = `ws://127.0.0.1:${LOCAL_PORT}/local`;
+  if (event?.code === 4401) return 'a ponte recusou a chave do host (use a mesma HOST_KEY nos dois).';
+  if (event?.code === 4001) return 'outra aba do /host assumiu o canal local.';
+  const https = location.protocol === 'https:'
+    ? ' Como esta página está em https, o navegador precisa permitir o acesso à rede local (e não bloquear o ws:// como conteúdo misto).'
+    : '';
+  if (!event || event.code === 1006 || event.code === 1000) {
+    return `sem resposta em ${url}. A ponte precisa estar neste mesmo PC e na mesma porta (BRIDGE_LOCAL_PORT); o console da ponte avisa quando recusa a origem.${https}`;
+  }
+  return `falhou (código ${event.code}${event.reason ? `: ${event.reason}` : ''}) em ${url}.${https}`;
 }
 
 function sendLocal(message) {
@@ -291,7 +312,11 @@ function connectLocal() {
   let socket;
   try {
     socket = new WebSocket(`ws://127.0.0.1:${LOCAL_PORT}/local`);
-  } catch {
+  } catch (err) {
+    const hint = `o navegador recusou abrir o canal local (${err.message}).`;
+    setLocalBadge(false, hint);
+    if (hint !== localLastError) log(`Ponte local indisponível: ${hint}`, 'warn');
+    localLastError = hint;
     localTimer = setTimeout(connectLocal, 5000);
     return;
   }
@@ -307,6 +332,7 @@ function connectLocal() {
     }
     if (msg.type === 'hello' && msg.ok) {
       localReady = true;
+      localLastError = '';
       setLocalBadge(true);
       log('Ponte de controle local conectada: comandos por P2P liberados.');
       for (const slot of inputChannels.keys()) announceRoute(slot);
@@ -314,16 +340,25 @@ function connectLocal() {
       sendInputChannel(Number(msg.playerSlot ?? 1), { k: 'pong', id: msg.id });
     }
   };
-  const down = () => {
+  const down = (event) => {
     if (local !== socket) return;
     const was = localReady;
     localReady = false;
     local = null;
-    setLocalBadge(false);
+    const hint = localFailureHint(event);
+    setLocalBadge(false, hint);
     if (was) {
       log('Ponte de controle local desconectada. Comandos voltam pelo WebSocket.', 'warn');
       for (const slot of inputChannels.keys()) announceRoute(slot);
+    } else if (hint !== localLastError) {
+      // Só loga quando a causa muda, para não inundar o painel a cada retentativa.
+      log(`Ponte local indisponível: ${hint}`, 'warn');
+      if (!localHintShown && location.protocol === 'https:') {
+        localHintShown = true;
+        toast('O navegador bloqueou a ponte local. Autorize o acesso à rede local para este site e confirme que a ponte está neste PC.', 'warn', 12000);
+      }
     }
+    localLastError = hint;
     localTimer = setTimeout(connectLocal, 3000);
   };
   socket.onclose = down;

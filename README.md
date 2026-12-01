@@ -195,6 +195,8 @@ Alternativa: baixe o lançador portátil **`PlayLivePonte.exe`** pelo botão **�
 
 Se a chave do host vazar, clique em **renovar chave** no `/admin`: a troca é imediata, o `/host` e a ponte abertos são desconectados e passam a exigir a nova (copie a chave mostrada no painel e cole nos dois).
 
+Com o site em `https`, o navegador trata a ponte em `ws://127.0.0.1` como *rede local*: na primeira conexão ele pede permissão (**Local Network Access**) e a ponte responde ao preflight necessário. Se o canal continuar offline, o selo *ponte local* do `/host` mostra a URL e o motivo, e o console da ponte registra a origem recusada.
+
 Detalhes: os comandos só valem **durante a sessão ativa**; ao encerrar, perder conexão ou ficar 3 s sem sinal, todos os botões são soltos. Para testar sem driver (ou fora do Windows): `npm run bridge:dry`. O layout esperado é o *standard* do navegador (Xbox, PS4/PS5 e a maioria dos controles no Chrome/Edge).
 
 ## Hospedagem
@@ -261,7 +263,7 @@ Sem Docker: `node --env-file-if-exists=.env src/server.js` atrás de um proxy co
 | Jogador fica em "preparando" e a sessão cancela | Clique em **Iniciar captura** no `/host` (captura de janela exige clique); aumente `PROVISION_TIMEOUT_SEC`. |
 | Sem vídeo para o jogador | Configure TURN (`TURN_URL`, usuário, senha); confira portas do TURN. |
 | Jogo não reconhece o controle | Inicie a ponte **antes** do jogo; confira o ViGEmBus; teste com `npm run bridge:dry`. |
-| Comandos sempre por "WebSocket (reserva)" | `/host` mostra *ponte local: offline*? Rode a ponte no **mesmo PC** do `/host`, confira `BRIDGE_LOCAL_PORT` e se o navegador liberou o acesso à rede local. Sem TURN, o P2P também pode falhar atrás de CGNAT. |
+| Comandos sempre por "WebSocket (reserva)" | `/host` mostra *ponte local: offline*? O log do `/host` agora diz o motivo (passe o mouse no selo para ver a URL). Rode a ponte no **mesmo PC** do `/host`, confira `BRIDGE_LOCAL_PORT` (o log da ponte mostra `Canal local em ws://127.0.0.1:PORT/local`) e, quando o site é `https`, **autorize o acesso à rede local** no aviso do navegador (Chrome/Edge: *Local Network Access*). Se o `/host` estiver em outro endereço, inclua a origem em `BRIDGE_ALLOWED_ORIGINS`. Sem TURN, o P2P também pode falhar atrás de CGNAT. |
 | Não consigo participar do chat | Entre na fila da página inicial; se o chat estiver pausado, peça ao host para reabri-lo no `/admin`. |
 | O player do YouTube não aparece | Confira se a live está aberta e se a incorporação está permitida. |
 | `/host` não lista a placa | A placa precisa ser UVC; outro programa (OBS) pode estar usando-a. |
