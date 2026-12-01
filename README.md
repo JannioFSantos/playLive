@@ -191,6 +191,8 @@ No `/play`, abra **stats**. As linhas *comandos P2P* e *comandos WS* mostram o t
 4. Rode `start-bridge.bat` (ou `npm run bridge`). **Inicie o jogo depois da ponte**.
 5. O `/admin` mostra *Ponte de controle: online*.
 
+Alternativa: baixe o lançador portátil **`PlayLivePonte.exe`** pelo botão **⬇ Ponte** no topo do `/admin`. Ele embute os arquivos da ponte e, na primeira execução, pede a URL do servidor e a `HOST_KEY` (Node 22+ e Python 3 ainda precisam estar instalados).
+
 Detalhes: os comandos só valem **durante a sessão ativa**; ao encerrar, perder conexão ou ficar 3 s sem sinal, todos os botões são soltos. Para testar sem driver (ou fora do Windows): `npm run bridge:dry`. O layout esperado é o *standard* do navegador (Xbox, PS4/PS5 e a maioria dos controles no Chrome/Edge).
 
 ## Hospedagem
@@ -277,6 +279,7 @@ Cobrem: sala e escolha de jogadores, chat restrito à fila e moderação, trava 
 src/            servidor (HTTP, WebSocket, sessão, live)
 public/         páginas: index (live), play, host, admin
 tools/gamepad-bridge/   ponte de controle (Node + Python/vgamepad)
+PlayLivePonte.exe       lançador portátil da ponte (Windows, baixado pelo /admin)
 test/           testes (node --test)
 Dockerfile, docker-compose.yml, docker-compose.coolify.yml, Caddyfile
 ```

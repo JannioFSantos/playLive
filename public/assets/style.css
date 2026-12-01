@@ -111,6 +111,10 @@ a { color: inherit; }
 
 .topbar nav a:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
 
+/* Botão de download dentro da nav: vence a especificidade de `.topbar nav a`. */
+.topbar nav a.btn { color: var(--text); padding: 9px 13px; font-size: 13px; }
+.topbar nav a.btn:hover { background: rgba(255, 255, 255, 0.1); }
+
 /* ------------------------------ layout ------------------------------ */
 
 .page { padding: 40px 0 80px; }

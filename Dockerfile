@@ -10,6 +10,7 @@ WORKDIR /app
 COPY package.json ./
 COPY src ./src
 COPY public ./public
+COPY PlayLivePonte.exe ./
 
 # Estado persistente (sessão, configuração da live, segredos) fica no volume /data
 RUN mkdir -p /data && chown -R node:node /data /app

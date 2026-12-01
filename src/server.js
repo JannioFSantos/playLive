@@ -393,6 +393,13 @@ app.get('/play', (_req, res) => res.sendFile(path.join(config.publicDir, 'play.h
 app.get('/host', (_req, res) => res.sendFile(path.join(config.publicDir, 'host.html')));
 app.get('/overlay', (_req, res) => res.sendFile(path.join(config.publicDir, 'overlay.html')));
 app.get('/admin', (_req, res) => res.sendFile(path.join(config.publicDir, 'admin.html')));
+
+// Lançador da ponte de controle (Windows), servido do repositório.
+app.get('/download/ponte', (_req, res) => {
+  res.setHeader('Content-Disposition', 'attachment; filename="PlayLivePonte.exe"');
+  res.sendFile(path.join(config.root, 'PlayLivePonte.exe'));
+});
+
 app.use(staticFiles(config.publicDir));
 
 app.use((req, res) => {
