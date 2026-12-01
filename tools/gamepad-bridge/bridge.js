@@ -444,7 +444,22 @@ export function createBridge({
       socket.on('close', () => openSockets.delete(socket));
     });
     const gate = new EventEmitter();
-    const wss = createWebSocketServer({ server: gate, path: '/local', maxPayload: 64 * 1024 });
+    // Página https abrindo ws://127.0.0.1 é "rede local" para o navegador: o
+    // 101 precisa declarar a origem e liberar o uso da rede privada.
+    const wss = createWebSocketServer({
+      server: gate,
+      path: '/local',
+      maxPayload: 64 * 1024,
+      upgradeHeaders: (req) => {
+        const origin = req.headers.origin;
+        if (!origin || !originAllowed(origin)) return null;
+        const headers = { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' };
+        if (req.headers['access-control-request-private-network'] === 'true') {
+          headers['Access-Control-Allow-Private-Network'] = 'true';
+        }
+        return headers;
+      },
+    });
 
     httpServer.on('upgrade', (req, socket, head) => {
       const hostName = String(req.headers.host ?? '').replace(/:\d+$/, '');

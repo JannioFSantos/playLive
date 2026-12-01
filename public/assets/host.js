@@ -273,15 +273,20 @@ function setLocalBadge(ready, reason = '') {
 /** Explica, em português, por que o canal local não abriu (o erro do browser é mudo). */
 function localFailureHint(event) {
   const url = `ws://127.0.0.1:${LOCAL_PORT}/local`;
-  if (event?.code === 4401) return 'a ponte recusou a chave do host (use a mesma HOST_KEY nos dois).';
+  if (event?.code === 4401) {
+    return 'a ponte recusou a chave do host — o campo do /host tem de ter a mesma HOST_KEY que a ponte usa (veja em /admin → ver chave do host).';
+  }
   if (event?.code === 4001) return 'outra aba do /host assumiu o canal local.';
-  const https = location.protocol === 'https:'
-    ? ' Como esta página está em https, o navegador precisa permitir o acesso à rede local (e não bloquear o ws:// como conteúdo misto).'
+  const secure = location.protocol === 'https:'
+    ? ` Esta página é https: o Chrome/Edge pedem permissão de "rede local" para abrir ${url}. ` +
+      'Se você já negou antes, clique no cadeado do endereço → Configurações do site → Rede local → Permitir, e recarregue. ' +
+      'No console da ponte deve aparecer "Canal local em ws://127.0.0.1:' + LOCAL_PORT + '/local".'
     : '';
   if (!event || event.code === 1006 || event.code === 1000) {
-    return `sem resposta em ${url}. A ponte precisa estar neste mesmo PC e na mesma porta (BRIDGE_LOCAL_PORT); o console da ponte avisa quando recusa a origem.${https}`;
+    return `sem resposta da ponte em ${url}. Confirme que a ponte está rodando NESTE PC e escutando nesta porta ` +
+      `(BRIDGE_LOCAL_PORT); se BRIDGE_LOCAL_PORT for outro valor, abra /host?bridgePort=PORTA.` + secure;
   }
-  return `falhou (código ${event.code}${event.reason ? `: ${event.reason}` : ''}) em ${url}.${https}`;
+  return `falhou (código ${event.code}${event.reason ? `: ${event.reason}` : ''}) em ${url}.` + secure;
 }
 
 function sendLocal(message) {

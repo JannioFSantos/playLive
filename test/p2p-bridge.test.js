@@ -76,7 +76,7 @@ async function api(pathname, options = {}) {
   return { status: res.status, data: text ? JSON.parse(text) : null };
 }
 
-/** Tenta um upgrade WebSocket cru com cabeçalhos escolhidos; devolve o status HTTP. */
+/** Tenta um upgrade WebSocket cru; devolve status e cabeçalhos da resposta. */
 function rawUpgrade(port, headers) {
   return new Promise((resolve) => {
     const req = http.request({
@@ -91,11 +91,16 @@ function rawUpgrade(port, headers) {
         ...headers,
       },
     });
-    req.on('upgrade', (res, socket) => { socket.destroy(); resolve(101); });
-    req.on('response', (res) => { res.resume(); resolve(res.statusCode); });
-    req.on('error', () => resolve(0));
+    req.on('upgrade', (res, socket) => { socket.destroy(); resolve({ status: 101, headers: res.headers }); });
+    req.on('response', (res) => { res.resume(); resolve({ status: res.statusCode, headers: res.headers }); });
+    req.on('error', () => resolve({ status: 0, headers: {} }));
     req.end();
   });
+}
+
+/** Só o status, para os casos de recusa. */
+async function rawUpgradeStatus(port, headers) {
+  return (await rawUpgrade(port, headers)).status;
 }
 
 /** Requisição HTTP simples (ex.: preflight de rede local); devolve status e cabeçalhos. */
@@ -217,10 +222,40 @@ test('canal local: só aceita o site certo, a chave certa e respeita a sessão d
   await sleep(300);
 
   // --- segurança do canal local ---
-  assert.equal(await rawUpgrade(localPort, { Origin: `http://127.0.0.1:${PORT}` }), 101, 'origem do site é aceita');
-  assert.equal(await rawUpgrade(localPort, { Origin: 'http://localhost:8080' }), 101, 'página servida pelo próprio PC é aceita');
-  assert.equal(await rawUpgrade(localPort, { Origin: 'https://site-malicioso.example' }), 403, 'outra origem é recusada');
-  assert.equal(await rawUpgrade(localPort, { Host: `rebind.example:${localPort}` }), 403, 'Host estranho (DNS rebinding) é recusado');
+  assert.equal(await rawUpgradeStatus(localPort, { Origin: `http://127.0.0.1:${PORT}` }), 101, 'origem do site é aceita');
+  assert.equal(await rawUpgradeStatus(localPort, { Origin: 'http://localhost:8080' }), 101, 'página servida pelo próprio PC é aceita');
+  assert.equal(await rawUpgradeStatus(localPort, { Origin: 'https://site-malicioso.example' }), 403, 'outra origem é recusada');
+  assert.equal(await rawUpgradeStatus(localPort, { Host: `rebind.example:${localPort}` }), 403, 'Host estranho (DNS rebinding) é recusado');
+
+  // Página https abrindo ws://127.0.0.1: o 101 precisa liberar a rede privada.
+  const httpsOrigin = `https://site.exemplo.com`;
+  const httpsBridge = await (async () => {
+    const rec2 = recordingSink();
+    const bridge2 = createBridge({
+      url: 'wss://site.exemplo.com/ws',
+      key: HOST_KEY,
+      sink: rec2.sink,
+      log: () => {},
+      watchdogMs: 5000,
+      localPort: 0,
+    });
+    const port2 = await bridge2.startLocal();
+    sockets.push({ close: () => bridge2.stop() });
+    return { bridge: bridge2, port: port2 };
+  })();
+  const pna = await rawUpgrade(httpsBridge.port, {
+    Origin: httpsOrigin,
+    'Access-Control-Request-Private-Network': 'true',
+  });
+  assert.equal(pna.status, 101, 'origem https derivada do BRIDGE_URL é aceita');
+  assert.equal(pna.headers['access-control-allow-origin'], httpsOrigin);
+  assert.equal(pna.headers['access-control-allow-private-network'], 'true', '101 libera rede local');
+  const otherOrigin = await rawUpgrade(httpsBridge.port, {
+    Origin: 'https://outro-site.example',
+    'Access-Control-Request-Private-Network': 'true',
+  });
+  assert.equal(otherOrigin.status, 403, 'origem https estranha continua recusada');
+  await httpsBridge.bridge.stop();
 
   // Preflight de "acesso à rede local" (site https → ws://127.0.0.1).
   const preflight = await rawRequest(localPort, 'OPTIONS', {

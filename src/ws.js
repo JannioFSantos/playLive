@@ -241,7 +241,12 @@ export class WebSocketConnection extends EventEmitter {
   }
 }
 
-export function createWebSocketServer({ server, path = '/ws', maxPayload = 1024 * 1024 } = {}) {
+export function createWebSocketServer({
+  server,
+  path = '/ws',
+  maxPayload = 1024 * 1024,
+  upgradeHeaders = null,
+} = {}) {
   const wss = new EventEmitter();
   wss.clients = new Set();
 
@@ -269,12 +274,28 @@ export function createWebSocketServer({ server, path = '/ws', maxPayload = 1024 
       return;
     }
 
+    // Cabeçalhos extras no 101 (ex.: liberação de rede local do navegador).
+    let extra = '';
+    if (typeof upgradeHeaders === 'function') {
+      for (const [name, value] of Object.entries(upgradeHeaders(req) ?? {})) {
+        if (value === undefined || value === null || value === '') continue;
+        extra += `${name}: ${value}\r\n`;
+      }
+    } else if (upgradeHeaders) {
+      for (const [name, value] of Object.entries(upgradeHeaders)) {
+        if (value === undefined || value === null || value === '') continue;
+        extra += `${name}: ${value}\r\n`;
+      }
+    }
+
     const accept = crypto.createHash('sha1').update(key + GUID).digest('base64');
     socket.write(
       'HTTP/1.1 101 Switching Protocols\r\n'
       + 'Upgrade: websocket\r\n'
       + 'Connection: Upgrade\r\n'
-      + `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
+      + `Sec-WebSocket-Accept: ${accept}\r\n`
+      + extra
+      + '\r\n',
     );
 
     const connection = new WebSocketConnection(socket, req, { maxPayload });
