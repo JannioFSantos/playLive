@@ -89,6 +89,9 @@ npm run bridge:dry # ponte sem criar controle virtual
   e desconecta host/ponte autenticados com a antiga.
 - Aviso de *ponte local indisponível* no painel do `/host`.
 - `PlayLivePonte.exe` regenerado com a correção de PNA (commit `3d45b6f`).
+- Controles de toque do `/play` (em `public/assets/play.js` + `style.css`): alavancas
+  flutuantes (recentram no toque), botões do D-pad e A/B/X/Y em losango, e deslize
+  do dedo entre botões vizinhos — o botão sob o dedo acende e o anterior solta.
 
 ## Limitações conhecidas (importante para decisões de produto)
 

@@ -28,6 +28,15 @@ YouTube live --vídeo--> página inicial (/) <--apelido-- Espectadores
 - **Ponte de controle** (`tools/gamepad-bridge`): no Windows, transforma os comandos do jogador em um controle Xbox 360 virtual, para jogos de PC.
 - O vídeo vai **direto** do host para o jogador (P2P); o servidor cuida da sinalização e mantém a fila e o chat temporário.
 
+### Controles de toque (`/play`)
+
+No celular/tablet sem controle físico, o jogador usa controles na tela:
+
+- **Alavancas flutuantes**: cada alavanca recentra no ponto onde o polegar toca, então o dedo nunca fica "fora" do alcance.
+- **Botões em losango**: o direcional (D-pad) e os botões A/B/X/Y ficam dispostos como num controle físico.
+- **Deslizar entre botões**: dá para arrastar o dedo de um botão para o vizinho — o botão sob o dedo acende e o anterior solta na hora (vale para D-pad, A/B/X/Y, LB/LT e RB/RT).
+- Ao conectar um controle físico, os controles de toque somem automaticamente.
+
 ## Requisitos
 
 | Parte | Precisa de |
