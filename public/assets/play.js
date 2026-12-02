@@ -1012,6 +1012,13 @@ function renderInputStats() {
 
 setInterval(sendProbes, 1000);
 
+function releaseTouchButtonIndex(index, element) {
+  if (![...touchPointers.values()].some((button) => button.index === index)) {
+    touchButtons.delete(index);
+    element.classList.remove('is-pressed');
+  }
+}
+
 function releaseTouchControls() {
   for (const [pointerId, stick] of stickPointers) {
     stick.knob.style.transform = 'translate(-50%, -50%)';
@@ -1100,32 +1107,42 @@ function setupTouchControls() {
     element.addEventListener('lostpointercapture', release);
   });
 
-  controls.querySelectorAll('[data-touch-button]').forEach((element) => {
-    const index = Number(element.dataset.touchButton);
-    element.addEventListener('pointerdown', (event) => {
-      if (ended || shell.classList.contains('has-gamepad')) return;
-      event.preventDefault();
-      element.setPointerCapture(event.pointerId);
-      touchPointers.set(event.pointerId, { index, element });
-      touchButtons.add(index);
-      element.classList.add('is-pressed');
-      sendInput(touchPayload());
-    });
-
-    const release = (event) => {
-      const pressed = touchPointers.get(event.pointerId);
-      if (!pressed || pressed.element !== element) return;
-      touchPointers.delete(event.pointerId);
-      if (![...touchPointers.values()].some((button) => button.index === index)) {
-        touchButtons.delete(index);
-        element.classList.remove('is-pressed');
-      }
-      if (stickPointers.size === 0 && touchPointers.size === 0) sendInput(touchPayload());
-    };
-    element.addEventListener('pointerup', release);
-    element.addEventListener('pointercancel', release);
-    element.addEventListener('lostpointercapture', release);
+  // Botões: o dedo pode "escorregar" entre eles (D-pad e A/B/X/Y). O botão
+  // sob o dedo acende e o anterior solta, em vez de prender o primeiro tocado.
+  controls.addEventListener('pointerdown', (event) => {
+    const button = event.target.closest('[data-touch-button]');
+    if (!button || ended || shell.classList.contains('has-gamepad')) return;
+    event.preventDefault();
+    button.setPointerCapture(event.pointerId);
+    const index = Number(button.dataset.touchButton);
+    touchPointers.set(event.pointerId, { index, element: button });
+    touchButtons.add(index);
+    button.classList.add('is-pressed');
+    sendInput(touchPayload());
   });
+
+  controls.addEventListener('pointermove', (event) => {
+    const active = touchPointers.get(event.pointerId);
+    if (!active) return;
+    const next = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-touch-button]');
+    if (!next || next === active.element) return;
+    releaseTouchButtonIndex(active.index, active.element);
+    const nextIndex = Number(next.dataset.touchButton);
+    touchPointers.set(event.pointerId, { index: nextIndex, element: next });
+    touchButtons.add(nextIndex);
+    next.classList.add('is-pressed');
+    sendInput(touchPayload());
+  });
+
+  const releaseButton = (event) => {
+    const active = touchPointers.get(event.pointerId);
+    if (!active) return;
+    touchPointers.delete(event.pointerId);
+    releaseTouchButtonIndex(active.index, active.element);
+    if (stickPointers.size === 0 && touchPointers.size === 0) sendInput(touchPayload());
+  };
+  controls.addEventListener('pointerup', releaseButton);
+  controls.addEventListener('pointercancel', releaseButton);
 
   setInterval(() => {
     if (!ended && !shell.classList.contains('has-gamepad')
