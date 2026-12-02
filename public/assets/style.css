@@ -774,7 +774,7 @@ input::placeholder { color: var(--muted-2); }
 
 .touch-up, .touch-y { top: 0; left: 44px; }
 .touch-left, .touch-x { top: 44px; left: 0; }
-.touch-down, .touch-a { top: 44px; left: 44px; }
+.touch-down, .touch-a { top: 88px; left: 44px; }
 .touch-right, .touch-b { top: 44px; left: 88px; }
 
 .touch-center-buttons {
