@@ -1,6 +1,6 @@
 # Play Live
 
-Seus espectadores da **live do YouTube** jogam no **seu PC ou Xbox** pelo navegador.
+Seus espectadores da **live do YouTube** jogam no **seu PC ou Xbox/PS** pelo navegador.
 Você escolhe quem joga; a pessoa escolhida recebe o botão **Jogar agora** na própria página da live, sem sair dela. Sem pagamento, sem cadastro, sem instalação para quem joga.
 
 > Projeto independente. Não depende de nenhum outro repositório e não tem pagamento, fila paga nem pedidos.
