@@ -1126,9 +1126,11 @@ function setupTouchControls() {
     if (!active) return;
     const next = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-touch-button]');
     if (!next || next === active.element) return;
-    releaseTouchButtonIndex(active.index, active.element);
     const nextIndex = Number(next.dataset.touchButton);
+    // Atualiza o registro ANTES de soltar o antigo: a checagem de multi-toque
+    // usa o mapa para saber se outro dedo ainda segura o mesmo índice.
     touchPointers.set(event.pointerId, { index: nextIndex, element: next });
+    releaseTouchButtonIndex(active.index, active.element);
     touchButtons.add(nextIndex);
     next.classList.add('is-pressed');
     sendInput(touchPayload());
