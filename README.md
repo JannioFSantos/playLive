@@ -193,6 +193,8 @@ No `/play`, abra **stats**. As linhas *comandos P2P* e *comandos WS* mostram o t
 
 Alternativa: baixe o lançador portátil **`PlayLivePonte.exe`** pelo botão **⬇ Ponte** no topo do `/admin`. Ele embute os arquivos da ponte e, na primeira execução, pede a URL do servidor e a `HOST_KEY` (Node 22+ e Python 3 ainda precisam estar instalados).
 
+> O `.exe` embute uma **cópia** de `tools/gamepad-bridge`. Sempre que a ponte mudar, ele precisa ser regenerado; até lá, rode `npm run bridge` no PC do jogo, que usa o código atual.
+
 Se a chave do host vazar, clique em **renovar chave** no `/admin`: a troca é imediata, o `/host` e a ponte abertos são desconectados e passam a exigir a nova (copie a chave mostrada no painel e cole nos dois).
 
 Com o site em `https`, o navegador trata a ponte em `ws://127.0.0.1` como *rede local*: na primeira conexão ele pede permissão (**Local Network Access**) e a ponte responde ao preflight necessário. Se o canal continuar offline, o selo *ponte local* do `/host` mostra a URL e o motivo, e o console da ponte registra a origem recusada.
