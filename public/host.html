@@ -38,6 +38,18 @@
     </div>
 
     <div id="main" class="hidden">
+      <div class="card hidden" id="localWarn" style="border-color: rgba(255, 180, 60, 0.45); background: rgba(255, 180, 60, 0.08);">
+        <div class="card-head"><h2 style="font-size: 15px;">Ponte local indisponível</h2><span class="badge">rede local</span></div>
+        <p class="tiny" style="margin: 0 0 8px;" id="localWarnText"></p>
+        <p class="tiny muted" style="margin: 0;">
+          Os comandos seguem funcionando pelo servidor, só com mais atraso. Para liberar:
+          <strong>Chrome/Edge → cadeado no endereço → Configurações do site → Rede local → Permitir</strong>,
+          depois recarregue esta página. A ponte precisa estar rodando <strong>neste mesmo PC</strong>.
+        </p>
+        <div class="row mt-4">
+          <button class="btn btn-ghost btn-sm" id="btnRetryLocal">tentar de novo</button>
+        </div>
+      </div>
       <div class="admin-grid">
         <div class="stack">
           <div class="card">

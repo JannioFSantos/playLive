@@ -264,10 +264,15 @@ function setLocalBadge(ready, reason = '') {
   $('localDot').className = `dot ${ready ? 'live' : 'off'}`;
   $('localText').textContent = ready ? 'ponte local: online' : 'ponte local: offline';
   const badge = $('localBadge');
+  const url = `ws://127.0.0.1:${LOCAL_PORT}/local`;
   if (badge) {
-    const url = `ws://127.0.0.1:${LOCAL_PORT}/local`;
     badge.title = ready ? `Canal local ativo em ${url}` : `Sem canal local em ${url}${reason ? ` — ${reason}` : ''}`;
   }
+  const warn = $('localWarn');
+  const text = $('localWarnText');
+  if (!warn || !text) return;
+  warn.classList.toggle('hidden', ready);
+  if (!ready) text.textContent = reason || `Nada escutando em ${url}.`;
 }
 
 /** Explica, em português, por que o canal local não abriu (o erro do browser é mudo). */
@@ -985,6 +990,18 @@ function log(message, level = 'info') {
 
 function bindUI() {
   $('btnConnect').addEventListener('click', () => connect($('hostKeyInput').value));
+  $('btnRetryLocal')?.addEventListener('click', () => {
+    // Fecha a tentativa atual para forçar uma nova conexão imediata.
+    try {
+      local?.close();
+    } catch {
+      /* ignore */
+    }
+    local = null;
+    localLastError = '';
+    localHintShown = false;
+    connectLocal();
+  });
   $('btnVoiceOutput').addEventListener('click', async () => {
     voiceOutputEnabled = true;
     try {
