@@ -1030,19 +1030,23 @@ function releaseTouchControls() {
 function updateTouchStick(event, stick) {
   const rect = stick.element.getBoundingClientRect();
   const radius = Math.max(1, Math.min(rect.width, rect.height) * 0.5);
-  const travel = radius * 0.58;
-  let x = (event.clientX - (rect.left + rect.width / 2)) / travel;
-  let y = (event.clientY - (rect.top + rect.height / 2)) / travel;
-  const magnitude = Math.hypot(x, y);
-  if (magnitude > 1) {
-    x /= magnitude;
-    y /= magnitude;
+  const travel = radius * 0.9;
+  // Alavanca flutuante: o centro virtual é o ponto onde o dedo tocou,
+  // então o polegar nunca fica "fora" do alcance do stick.
+  const baseX = stick.baseX ?? rect.left + rect.width / 2;
+  const baseY = stick.baseY ?? rect.top + rect.height / 2;
+  let dx = event.clientX - baseX;
+  let dy = event.clientY - baseY;
+  const magnitude = Math.hypot(dx, dy);
+  if (magnitude > travel) {
+    dx = (dx / magnitude) * travel;
+    dy = (dy / magnitude) * travel;
   }
-  if (Math.hypot(x, y) < 0.12) x = y = 0;
+  if (Math.hypot(dx, dy) < travel * 0.12) dx = dy = 0;
 
-  touchAxes[stick.axis] = x;
-  touchAxes[stick.axis + 1] = y;
-  stick.knob.style.transform = `translate(calc(-50% + ${x * travel}px), calc(-50% + ${y * travel}px))`;
+  touchAxes[stick.axis] = dx / travel;
+  touchAxes[stick.axis + 1] = dy / travel;
+  stick.knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
 }
 
 function setupTouchControls() {
@@ -1065,7 +1069,13 @@ function setupTouchControls() {
       if ([...stickPointers.values()].some((stick) => stick.element === element)) return;
       event.preventDefault();
       element.setPointerCapture(event.pointerId);
-      const stick = { element, knob, axis };
+      const stick = {
+        element,
+        knob,
+        axis,
+        baseX: event.clientX,
+        baseY: event.clientY,
+      };
       stickPointers.set(event.pointerId, stick);
       updateTouchStick(event, stick);
       sendInput(touchPayload());
