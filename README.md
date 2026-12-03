@@ -68,7 +68,7 @@ O terminal mostra a **senha do painel** e a **chave do host** (se você não as 
 1. **Ligue o PC do jogo** e abra `https://SEU-DOMINIO/host`. Informe a chave do host. Escolha a fonte:
    - *Placa de captura (Xbox)*: selecione a placa e o áudio, clique em **Iniciar captura da placa**.
    - *Janela do PC*: abra o jogo, clique em **Escolher janela do jogo** e marque **compartilhar áudio**. Esse clique é manual (o navegador não deixa automatizar) e a janela precisa ficar visível. Se o jogo só roda em **tela cheia exclusiva**, a janela não aparece na lista — use **Tela inteira** no seletor ou a **câmera virtual do OBS** (veja [Jogo em tela cheia](#jogo-em-tela-cheia-fullscreen)).
-   - A prévia local do `/host` pode ser reduzida ou ocultada em **Tamanho local da prévia**. Isso não altera a resolução enviada ao jogador; ocultá-la pode aliviar a renderização local, mas não elimina o custo de captura e codificação.
+   - A prévia local do `/host` pode ser ampliada, reduzida ou ocultada em **Largura local da prévia**. Isso não altera a resolução enviada ao jogador; ocultá-la pode aliviar a renderização local, mas não elimina o custo de captura e codificação.
 2. **(Jogos de PC)** inicie a ponte de controle no mesmo PC: `start-bridge.bat`. O painel passa a mostrar *Ponte de controle: online*.
 3. **Comece a live** no YouTube (OBS) como sempre.
 4. No `/admin`, cole o link da live, marque **Abrir sala para jogar** e salve. Divulgue `https://SEU-DOMINIO/` no chat e na descrição.
