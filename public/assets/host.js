@@ -73,6 +73,10 @@ function restorePrefs() {
   fps = Number($('fpsSelect').value);
   $('videoSelect').dataset.saved = prefs.videoId || '';
   $('audioSelect').dataset.saved = prefs.audioId || '';
+  if (Number.isFinite(prefs.previewScale)) {
+    $('previewScale').value = String(Math.max(0, Math.min(100, prefs.previewScale)));
+  }
+  applyPreviewSize();
 }
 
 function savePrefs() {
@@ -85,7 +89,23 @@ function savePrefs() {
     bitrate: $('bitrateSelect').value,
     videoId: $('videoSelect').value || '',
     audioId: $('audioSelect').value || '',
+    previewScale: Number($('previewScale').value),
   }));
+}
+
+function applyPreviewSize() {
+  const scale = Number($('previewScale').value);
+  const frame = $('previewFrame');
+  const preview = $('preview');
+  frame.hidden = scale === 0;
+  if (scale > 0) frame.style.width = `${scale}%`;
+  $('previewScaleValue').textContent = scale === 0 ? 'oculta' : `${scale}%`;
+
+  if (scale === 0) {
+    preview.pause();
+  } else if (stream && preview.srcObject && preview.paused) {
+    preview.play().catch(() => {});
+  }
 }
 
 function applyCaptureMode() {
@@ -588,6 +608,7 @@ async function startCapture() {
 
   $('preview').srcObject = stream;
   $('preview').play().catch(() => {});
+  applyPreviewSize();
 
   log(
     `Captura ativa: ${settings.width ?? '?'}×${settings.height ?? '?'} `
@@ -624,6 +645,7 @@ async function startWindowCapture() {
     stream = display;
     $('preview').srcObject = display;
     $('preview').play().catch(() => {});
+    applyPreviewSize();
     setupMeter(display);
     log('Captura de janela ativa. Mantenha a janela do jogo visível.');
     updateUI();
@@ -1065,6 +1087,8 @@ function bindUI() {
   for (const id of ['videoSelect', 'audioSelect', 'resSelect', 'fpsSelect', 'bitrateSelect', 'autoStart', 'keepCapture']) {
     $(id).addEventListener('change', savePrefs);
   }
+  $('previewScale').addEventListener('input', applyPreviewSize);
+  $('previewScale').addEventListener('change', savePrefs);
 
   navigator.mediaDevices?.addEventListener?.('devicechange', () => {
     loadDevices(false).catch(() => {});
