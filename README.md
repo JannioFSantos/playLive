@@ -1,9 +1,9 @@
 # Play Live
 
 Seus espectadores da **live do YouTube** jogam no **seu PC ou Xbox/PS** pelo navegador.
-Você escolhe quem joga; a pessoa escolhida recebe o botão **Jogar agora** na própria página da live, sem sair dela. Sem pagamento, sem cadastro, sem instalação para quem joga.
+Você escolhe quem joga; a pessoa escolhida recebe o botão **Jogar agora** na própria página da live, sem sair dela. Jogar é grátis, sem cadastro ou instalação; o apoio por Pix é opcional e não altera a fila.
 
-> Projeto independente. Não depende de nenhum outro repositório e não tem pagamento, fila paga nem pedidos.
+> Projeto independente. Não depende de nenhum outro repositório; não há fila paga nem pedidos. O Pix no site é apenas uma forma de apoio voluntário.
 
 ## Como funciona
 
