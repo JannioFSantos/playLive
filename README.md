@@ -144,10 +144,12 @@ manual; instalação e diagnóstico estão em
 Os comandos usam **DataChannel P2P** como rota preferida quando a ponte de
 controle local está conectada: o serviço DXGI recebe os comandos e os encaminha
 ao `/host` e à ponte local. Se o DataChannel ou a ponte local cair, `/play` volta
-automaticamente ao **WebSocket pelo servidor**. O modo pode capturar áudio via
-WASAPI quando disponível, mas não oferece voz dos jogadores. Desative o áudio
-loopback com `CAPTURE_AUDIO=0`. A cadeia atual copia quadros D3D11 para memória
-do sistema antes da codificação; não é zero-copy nem garante uma latência fixa.
+automaticamente ao **WebSocket pelo servidor**. O modo também transmite o áudio
+do dispositivo de saída padrão do Windows via WASAPI loopback, desde que os
+plugins GStreamer `wasapi` e `opus` estejam instalados; voz dos jogadores não é
+suportada. Defina `CAPTURE_AUDIO=0` para testar somente o vídeo. A cadeia atual
+copia quadros D3D11 para memória do sistema antes da codificação; não é zero-copy
+nem garante uma latência fixa.
 
 ## Jogo em tela cheia (fullscreen)
 

@@ -412,7 +412,7 @@ class CapturePeer:
                 "caps",
                 Gst.Caps.from_string(
                     "application/x-rtp,media=audio,encoding-name=OPUS,"
-                    "payload=97,clock-rate=48000,encoding-params=2"
+                    "payload=97,clock-rate=48000,encoding-params=(string)2"
                 ),
             )
 
