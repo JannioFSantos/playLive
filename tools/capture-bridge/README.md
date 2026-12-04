@@ -27,33 +27,123 @@ O serviço procura, nesta ordem, `nvh264enc`, `amfh264enc` e `qsvh264enc`. Ele
 usa apenas elementos/propriedades que encontra; se não houver encoder por
 hardware compatível, informa o erro e não inicia uma sessão de vídeo.
 
-## Instalação do GStreamer
+## Instalação manual se o launcher falhar
 
-O `start-capture.bat` usa o Python/GStreamer MSYS2 UCRT64 em `C:\msys64`.
-Mantenha os plugins, o typelib GI e o Python na mesma instalação. Se usar a
-distribuição **MSVC x86_64** do GStreamer, execute o serviço manualmente com o
-Python e os caminhos DLL dessa distribuição; não misture runtimes.
+Use estes passos se o `PlayLivePonte.exe` falhar ao atualizar o MSYS2 ou instalar
+algum requisito. O DXGI usa o Python e o GStreamer da mesma instalação **MSYS2
+UCRT64**; não misture esses componentes com Python/GStreamer MSVC ou MINGW64.
+O `start-capture.bat` prepara os caminhos necessários para executar o serviço.
 
-Verifique os plugins no PowerShell:
+### 1. Node.js
+
+Instale [Node.js 22 ou mais recente](https://nodejs.org/) e confirme no
+PowerShell:
 
 ```powershell
+node --version
+```
+
+O comando deve mostrar `v22` ou superior. O `start-capture.bat` precisa do Node
+no `PATH`.
+
+### 2. MSYS2 UCRT64 e atualização
+
+Instale o MSYS2 pelo [site oficial](https://www.msys2.org/) usando o diretório
+padrão `C:\msys64`. Abra **MSYS2 UCRT64** no menu Iniciar (não use o terminal
+MSYS nem MINGW64) e atualize:
+
+```bash
+pacman -Syu
+```
+
+Se a atualização pedir para fechar o terminal, feche-o, abra novamente
+**MSYS2 UCRT64** e rode `pacman -Syu` outra vez. Se aparecer `failed to
+synchronize package databases`, confira a conexão, proxy/firewall e os mirrors
+do MSYS2; para forçar a atualização dos bancos e tentar novamente, rode:
+
+```bash
+pacman -Syyu
+```
+
+Só avance quando o `pacman` terminar sem erro.
+Para outros problemas de atualização, consulte o
+[guia oficial do MSYS2](https://www.msys2.org/docs/updating/).
+
+### 3. Python UCRT64 e PyGObject
+
+No terminal **MSYS2 UCRT64**, instale o Python, o `pip` e o binding `gi`:
+
+```bash
+pacman -S --needed \
+  mingw-w64-ucrt-x86_64-python \
+  mingw-w64-ucrt-x86_64-python-pip \
+  mingw-w64-ucrt-x86_64-python-gobject
+```
+
+### 4. GStreamer e plugins
+
+Ainda no terminal **MSYS2 UCRT64**, instale o runtime e os conjuntos de plugins
+base, good e bad usados pelo serviço:
+
+```bash
+pacman -S --needed \
+  mingw-w64-ucrt-x86_64-gstreamer \
+  mingw-w64-ucrt-x86_64-gst-plugins-base \
+  mingw-w64-ucrt-x86_64-gst-plugins-good \
+  mingw-w64-ucrt-x86_64-gst-plugins-bad
+```
+
+O modo DXGI precisa dos elementos `d3d11screencapturesrc`, `d3d11download`,
+`videoconvert`, `videoscale`, `videorate`, `h264parse`, `rtph264pay` e
+`webrtcbin`. Para vídeo, também precisa de pelo menos um encoder H.264 por
+hardware: `nvh264enc`, `amfh264enc` ou `qsvh264enc`. O encoder disponível depende
+da GPU e de seus drivers; mantenha o driver do fabricante atualizado.
+
+Verifique no terminal **MSYS2 UCRT64**:
+
+```bash
 gst-inspect-1.0 d3d11screencapturesrc
+gst-inspect-1.0 d3d11download
+gst-inspect-1.0 videoconvert
+gst-inspect-1.0 videoscale
+gst-inspect-1.0 videorate
+gst-inspect-1.0 h264parse
+gst-inspect-1.0 rtph264pay
+gst-inspect-1.0 webrtcbin
 gst-inspect-1.0 nvh264enc
 gst-inspect-1.0 amfh264enc
 gst-inspect-1.0 qsvh264enc
-gst-inspect-1.0 webrtcbin
-gst-inspect-1.0 wasapisrc
 ```
 
-`d3d11screencapturesrc` é o nome do elemento de captura DXGI. A ausência de
-alguns encoders é normal; basta que um encoder por hardware esteja disponível.
-`wasapisrc`/`opusenc` são opcionais.
+É normal que alguns encoders não existam; pelo menos um dos três precisa
+funcionar. Se nenhum aparecer, confira o driver e a compatibilidade da GPU.
 
-Instale a dependência WebSocket no mesmo Python que executará o serviço:
+### 5. Áudio (opcional)
+
+Para transmitir o áudio de saída do PC, o GStreamer também precisa de
+`wasapisrc`, `opusenc`, `rtpopuspay`, `audioconvert` e `audioresample`. Verifique:
+
+```bash
+gst-inspect-1.0 wasapisrc
+gst-inspect-1.0 opusenc
+gst-inspect-1.0 rtpopuspay
+```
+
+Sem esses elementos, o vídeo ainda pode funcionar sem áudio. Para testar apenas
+o vídeo, defina `CAPTURE_AUDIO=0` no `.env`.
+
+### 6. WebSocket do serviço
+
+No PowerShell, a partir da raiz do projeto, instale `websockets` usando o Python
+UCRT64 (se o MSYS2 estiver em outro local, ajuste o caminho):
 
 ```powershell
-python -m pip install -r tools\capture-bridge\requirements.txt
+& 'C:\msys64\ucrt64\bin\python.exe' -m pip install -r .\tools\capture-bridge\requirements.txt
 ```
+
+Por fim, confirme que Node 22+, o Python UCRT64 e o serviço estão acessíveis e
+inicie `start-capture.bat` a partir da raiz do projeto. Consulte o log em
+`%LOCALAPPDATA%\PlayLiveBridge\capture.log` quando usar o launcher.
 
 ## Usando o PlayLivePonte.exe
 
