@@ -1017,6 +1017,13 @@ function renderInputStats() {
 
 setInterval(sendProbes, 1000);
 
+function releaseTouchButtonIndex(index, element) {
+  if (![...touchPointers.values()].some((button) => button.index === index)) {
+    touchButtons.delete(index);
+    element.classList.remove('is-pressed');
+  }
+}
+
 function releaseTouchControls() {
   for (const [pointerId, stick] of stickPointers) {
     stick.knob.style.transform = 'translate(-50%, -50%)';
@@ -1035,19 +1042,23 @@ function releaseTouchControls() {
 function updateTouchStick(event, stick) {
   const rect = stick.element.getBoundingClientRect();
   const radius = Math.max(1, Math.min(rect.width, rect.height) * 0.5);
-  const travel = radius * 0.58;
-  let x = (event.clientX - (rect.left + rect.width / 2)) / travel;
-  let y = (event.clientY - (rect.top + rect.height / 2)) / travel;
-  const magnitude = Math.hypot(x, y);
-  if (magnitude > 1) {
-    x /= magnitude;
-    y /= magnitude;
+  const travel = radius * 0.9;
+  // Alavanca flutuante: o centro virtual é o ponto onde o dedo tocou,
+  // então o polegar nunca fica "fora" do alcance do stick.
+  const baseX = stick.baseX ?? rect.left + rect.width / 2;
+  const baseY = stick.baseY ?? rect.top + rect.height / 2;
+  let dx = event.clientX - baseX;
+  let dy = event.clientY - baseY;
+  const magnitude = Math.hypot(dx, dy);
+  if (magnitude > travel) {
+    dx = (dx / magnitude) * travel;
+    dy = (dy / magnitude) * travel;
   }
-  if (Math.hypot(x, y) < 0.12) x = y = 0;
+  if (Math.hypot(dx, dy) < travel * 0.12) dx = dy = 0;
 
-  touchAxes[stick.axis] = x;
-  touchAxes[stick.axis + 1] = y;
-  stick.knob.style.transform = `translate(calc(-50% + ${x * travel}px), calc(-50% + ${y * travel}px))`;
+  touchAxes[stick.axis] = dx / travel;
+  touchAxes[stick.axis + 1] = dy / travel;
+  stick.knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
 }
 
 function setupTouchControls() {
@@ -1070,7 +1081,13 @@ function setupTouchControls() {
       if ([...stickPointers.values()].some((stick) => stick.element === element)) return;
       event.preventDefault();
       element.setPointerCapture(event.pointerId);
-      const stick = { element, knob, axis };
+      const stick = {
+        element,
+        knob,
+        axis,
+        baseX: event.clientX,
+        baseY: event.clientY,
+      };
       stickPointers.set(event.pointerId, stick);
       updateTouchStick(event, stick);
       sendInput(touchPayload());
@@ -1095,32 +1112,44 @@ function setupTouchControls() {
     element.addEventListener('lostpointercapture', release);
   });
 
-  controls.querySelectorAll('[data-touch-button]').forEach((element) => {
-    const index = Number(element.dataset.touchButton);
-    element.addEventListener('pointerdown', (event) => {
-      if (ended || shell.classList.contains('has-gamepad')) return;
-      event.preventDefault();
-      element.setPointerCapture(event.pointerId);
-      touchPointers.set(event.pointerId, { index, element });
-      touchButtons.add(index);
-      element.classList.add('is-pressed');
-      sendInput(touchPayload());
-    });
-
-    const release = (event) => {
-      const pressed = touchPointers.get(event.pointerId);
-      if (!pressed || pressed.element !== element) return;
-      touchPointers.delete(event.pointerId);
-      if (![...touchPointers.values()].some((button) => button.index === index)) {
-        touchButtons.delete(index);
-        element.classList.remove('is-pressed');
-      }
-      if (stickPointers.size === 0 && touchPointers.size === 0) sendInput(touchPayload());
-    };
-    element.addEventListener('pointerup', release);
-    element.addEventListener('pointercancel', release);
-    element.addEventListener('lostpointercapture', release);
+  // Botões: o dedo pode "escorregar" entre eles (D-pad e A/B/X/Y). O botão
+  // sob o dedo acende e o anterior solta, em vez de prender o primeiro tocado.
+  controls.addEventListener('pointerdown', (event) => {
+    const button = event.target.closest('[data-touch-button]');
+    if (!button || ended || shell.classList.contains('has-gamepad')) return;
+    event.preventDefault();
+    button.setPointerCapture(event.pointerId);
+    const index = Number(button.dataset.touchButton);
+    touchPointers.set(event.pointerId, { index, element: button });
+    touchButtons.add(index);
+    button.classList.add('is-pressed');
+    sendInput(touchPayload());
   });
+
+  controls.addEventListener('pointermove', (event) => {
+    const active = touchPointers.get(event.pointerId);
+    if (!active) return;
+    const next = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-touch-button]');
+    if (!next || next === active.element) return;
+    const nextIndex = Number(next.dataset.touchButton);
+    // Atualiza o registro ANTES de soltar o antigo: a checagem de multi-toque
+    // usa o mapa para saber se outro dedo ainda segura o mesmo índice.
+    touchPointers.set(event.pointerId, { index: nextIndex, element: next });
+    releaseTouchButtonIndex(active.index, active.element);
+    touchButtons.add(nextIndex);
+    next.classList.add('is-pressed');
+    sendInput(touchPayload());
+  });
+
+  const releaseButton = (event) => {
+    const active = touchPointers.get(event.pointerId);
+    if (!active) return;
+    touchPointers.delete(event.pointerId);
+    releaseTouchButtonIndex(active.index, active.element);
+    if (stickPointers.size === 0 && touchPointers.size === 0) sendInput(touchPayload());
+  };
+  controls.addEventListener('pointerup', releaseButton);
+  controls.addEventListener('pointercancel', releaseButton);
 
   setInterval(() => {
     if (!ended && !shell.classList.contains('has-gamepad')

@@ -1,4 +1,4 @@
-import { api, fmtClock } from './common.js';
+import { api, copyText, fmtClock } from './common.js';
 import { resolveLanguage, translate } from './live-i18n.js';
 
 const $ = (id) => document.getElementById(id);
@@ -361,6 +361,11 @@ $('chatForm').addEventListener('submit', async (event) => {
   } finally {
     $('chatSend').disabled = !chatMember || !chatEnabled;
   }
+});
+
+$('copyPixButton').addEventListener('click', async () => {
+  const copied = await copyText($('pixKey').textContent.trim());
+  $('pixCopyStatus').textContent = t(copied ? 'pixCopied' : 'pixCopyFailed');
 });
 
 document.addEventListener('visibilitychange', () => {

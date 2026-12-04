@@ -96,20 +96,6 @@
             </p>
           </div>
 
-          <div class="card">
-            <div class="card-head">
-              <h2>Prévia</h2>
-              <span class="badge" id="previewBadge">sem sinal</span>
-            </div>
-            <div style="background: #000; border-radius: 12px; overflow: hidden; aspect-ratio: 16/9; display: grid; place-items: center;">
-              <video id="preview" autoplay muted playsinline style="width: 100%; height: 100%; object-fit: contain;"></video>
-            </div>
-            <div class="row mt-4" style="gap: 10px;">
-              <span class="tiny muted">áudio</span>
-              <div class="meter"><span id="meterBar"></span></div>
-              <span class="tiny muted" id="meterText">—</span>
-            </div>
-          </div>
         </div>
 
         <div class="stack">
@@ -239,6 +225,33 @@
               Este PC com upload livre (6–12 Mbps por sessão).<br />
               Chrome/Edge com a aba sempre ativa (evite suspender o PC).
             </p>
+          </div>
+        </div>
+
+        <div class="card host-preview-card">
+          <div class="card-head">
+            <h2>Prévia</h2>
+            <span class="badge" id="previewBadge">sem sinal</span>
+          </div>
+          <div class="host-preview-frame" id="previewFrame">
+            <video id="preview" autoplay muted playsinline></video>
+          </div>
+          <div class="field mt-4">
+            <label for="previewWidth" class="row">
+              <span>Largura local da prévia</span>
+              <span id="previewWidthValue">600 px</span>
+            </label>
+            <input id="previewWidth" class="preview-size-range" type="range" min="0" max="960" step="40" value="600" aria-describedby="previewWidthHint" />
+            <p class="tiny muted mb-0" id="previewWidthHint">
+              Em 0 px, a prévia é ocultada; a transmissão para o jogador continua ativa.
+              Ajuste a largura para os dois lados. Reduzir pode aliviar a renderização local,
+              mas não muda a qualidade enviada.
+            </p>
+          </div>
+          <div class="row mt-4" style="gap: 10px;">
+            <span class="tiny muted">áudio</span>
+            <div class="meter"><span id="meterBar"></span></div>
+            <span class="tiny muted" id="meterText">—</span>
           </div>
         </div>
       </div>

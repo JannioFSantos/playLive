@@ -1,9 +1,9 @@
 # Play Live
 
-Seus espectadores da **live do YouTube** jogam no **seu PC ou Xbox** pelo navegador.
-Você escolhe quem joga; a pessoa escolhida recebe o botão **Jogar agora** na própria página da live, sem sair dela. Sem pagamento, sem cadastro, sem instalação para quem joga.
+Seus espectadores da **live do YouTube** jogam no **seu PC ou Xbox/PS** pelo navegador.
+Você escolhe quem joga; a pessoa escolhida recebe o botão **Jogar agora** na própria página da live, sem sair dela. Jogar é grátis, sem cadastro ou instalação; o apoio por Pix é opcional e não altera a fila.
 
-> Projeto independente. Não depende de nenhum outro repositório e não tem pagamento, fila paga nem pedidos.
+> Projeto independente. Não depende de nenhum outro repositório; não há fila paga nem pedidos. O Pix no site é apenas uma forma de apoio voluntário.
 
 ## Como funciona
 
@@ -27,6 +27,15 @@ YouTube live --vídeo--> página inicial (/) <--apelido-- Espectadores
 - **Host (`/host`)**: roda no PC do jogo; captura a placa de captura (Xbox) ou uma janela (jogo de PC) e transmite por WebRTC.
 - **Ponte de controle** (`tools/gamepad-bridge`): no Windows, transforma os comandos do jogador em um controle Xbox 360 virtual, para jogos de PC.
 - O vídeo vai **direto** do host para o jogador (P2P); o servidor cuida da sinalização e mantém a fila e o chat temporário.
+
+### Controles de toque (`/play`)
+
+No celular/tablet sem controle físico, o jogador usa controles na tela:
+
+- **Alavancas flutuantes**: cada alavanca recentra no ponto onde o polegar toca, então o dedo nunca fica "fora" do alcance.
+- **Botões em losango**: o direcional (D-pad) e os botões A/B/X/Y ficam dispostos como num controle físico.
+- **Deslizar entre botões**: dá para arrastar o dedo de um botão para o vizinho — o botão sob o dedo acende e o anterior solta na hora (vale para D-pad, A/B/X/Y, LB/LT e RB/RT).
+- Ao conectar um controle físico, os controles de toque somem automaticamente.
 
 ## Requisitos
 
@@ -59,6 +68,7 @@ O terminal mostra a **senha do painel** e a **chave do host** (se você não as 
 1. **Ligue o PC do jogo** e abra `https://SEU-DOMINIO/host`. Informe a chave do host. Escolha a fonte:
    - *Placa de captura (Xbox)*: selecione a placa e o áudio, clique em **Iniciar captura da placa**.
    - *Janela do PC*: abra o jogo, clique em **Escolher janela do jogo** e marque **compartilhar áudio**. Esse clique é manual (o navegador não deixa automatizar) e a janela precisa ficar visível. Se o jogo só roda em **tela cheia exclusiva**, a janela não aparece na lista — use **Tela inteira** no seletor ou a **câmera virtual do OBS** (veja [Jogo em tela cheia](#jogo-em-tela-cheia-fullscreen)).
+   - A prévia local do `/host` pode ser ampliada, reduzida ou ocultada em **Largura local da prévia**. Isso não altera a resolução enviada ao jogador; ocultá-la pode aliviar a renderização local, mas não elimina o custo de captura e codificação.
 2. **(Jogos de PC)** inicie a ponte de controle no mesmo PC: `start-bridge.bat`. O painel passa a mostrar *Ponte de controle: online*.
 3. **Comece a live** no YouTube (OBS) como sempre.
 4. No `/admin`, cole o link da live, marque **Abrir sala para jogar** e salve. Divulgue `https://SEU-DOMINIO/` no chat e na descrição.

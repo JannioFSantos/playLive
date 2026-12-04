@@ -22,6 +22,14 @@ test('traduz o chat próprio nos três idiomas', () => {
   assert.equal(translate('es', 'chatJoin'), 'Únete a la cola para leer y enviar mensajes.');
 });
 
+test('traduz o convite de apoio por Pix nos três idiomas', () => {
+  assert.equal(translate('pt', 'copyPix'), 'Copiar chave Pix');
+  assert.equal(translate('en', 'copyPix'), 'Copy Pix key');
+  assert.equal(translate('es', 'copyPix'), 'Copiar clave Pix');
+  assert.equal(translate('pt', 'pixCopied'), 'Chave Pix copiada!');
+  assert.equal(translate('en', 'pixCopyFailed'), 'Could not copy. Select and copy the key above.');
+});
+
 test('traduz a contagem regressiva e o convite para entrar novamente na fila', () => {
   assert.equal(translate('pt', 'turnCountdown', { seconds: 30 }), 'Entre no jogo em até 30 s para não perder a vez.');
   assert.equal(translate('en', 'rejoinButton'), 'Rejoin the queue');

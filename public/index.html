@@ -23,6 +23,12 @@
     .player-queue { margin: 0; padding-left: 1.5rem; }
     .player-queue li { padding: 4px 0; }
     .turn { border: 1px solid rgba(74, 222, 128, 0.5); background: rgba(74, 222, 128, 0.1); }
+    .coffee-support { flex: 1 1 100%; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.03); }
+    .coffee-support h2 { margin: 0 0 6px; color: var(--text); font-size: 16px; }
+    .coffee-support p { margin: 0 0 10px; }
+    .coffee-support-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .coffee-support code { overflow-wrap: anywhere; color: var(--text); font: 13px var(--mono); }
+    #pixCopyStatus { min-height: 1.4em; margin: 6px 0 0; }
     @media (max-width: 900px) {
       .live-grid { grid-template-columns: 1fr; }
       .chat-box { height: 420px; }
@@ -101,6 +107,21 @@
       </div>
     </div>
   </main>
+
+  <footer>
+    <div class="wrap">
+      <section class="coffee-support" aria-labelledby="coffeeSupportTitle">
+        <h2 id="coffeeSupportTitle" data-i18n="coffeeSupportTitle">☕ Curte o projeto? Pague um café!</h2>
+        <p data-i18n="coffeeSupportDescription">O apoio é voluntário e não dá vantagens na fila. Obrigado por fortalecer o Play Live.</p>
+        <div class="coffee-support-row">
+          <code id="pixKey">d33a9534-17ca-47f5-a614-59884b9c3962</code>
+          <button class="btn btn-ghost btn-sm" id="copyPixButton" type="button" data-i18n="copyPix">Copiar chave Pix</button>
+        </div>
+        <p class="tiny" id="pixCopyStatus" role="status" aria-live="polite"></p>
+      </section>
+      <span>Desenvolvido por <strong>JannioFsantos</strong></span>
+    </div>
+  </footer>
 
   <script type="module" src="/assets/live.js"></script>
 </body>

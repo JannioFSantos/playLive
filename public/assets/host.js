@@ -91,6 +91,15 @@ function restorePrefs() {
   fps = Number($('fpsSelect').value);
   $('videoSelect').dataset.saved = prefs.videoId || '';
   $('audioSelect').dataset.saved = prefs.audioId || '';
+  if (Number.isFinite(prefs.previewWidth)) {
+    $('previewWidth').value = String(Math.max(0, Math.min(960, prefs.previewWidth)));
+  } else if (Number.isFinite(prefs.previewScale)) {
+    const migratedWidth = prefs.previewScale === 0
+      ? 0
+      : Math.round(320 + (Math.min(100, Math.max(0, prefs.previewScale)) * 2.8));
+    $('previewWidth').value = String(migratedWidth);
+  }
+  applyPreviewWidth();
 }
 
 function savePrefs() {
@@ -107,7 +116,23 @@ function savePrefs() {
     localMonitorIndex: Number($('localMonitorIndex').value),
     videoId: $('videoSelect').value || '',
     audioId: $('audioSelect').value || '',
+    previewWidth: Number($('previewWidth').value),
   }));
+}
+
+function applyPreviewWidth() {
+  const width = Number($('previewWidth').value);
+  const frame = $('previewFrame');
+  const preview = $('preview');
+  frame.hidden = width === 0;
+  if (width > 0) frame.style.width = `${width}px`;
+  $('previewWidthValue').textContent = width === 0 ? 'oculta' : `${width} px`;
+
+  if (width === 0) {
+    preview.pause();
+  } else if (stream && preview.srcObject && preview.paused) {
+    preview.play().catch(() => {});
+  }
 }
 
 function applyCaptureMode() {
@@ -653,6 +678,7 @@ async function startCapture() {
 
   $('preview').srcObject = stream;
   $('preview').play().catch(() => {});
+  applyPreviewWidth();
 
   log(
     `Captura ativa: ${settings.width ?? '?'}×${settings.height ?? '?'} `
@@ -689,6 +715,7 @@ async function startWindowCapture() {
     stream = display;
     $('preview').srcObject = display;
     $('preview').play().catch(() => {});
+    applyPreviewWidth();
     setupMeter(display);
     log('Captura de janela ativa. Mantenha a janela do jogo visível.');
     updateUI();
@@ -1448,6 +1475,8 @@ function bindUI() {
   ]) {
     $(id).addEventListener('change', savePrefs);
   }
+  $('previewWidth').addEventListener('input', applyPreviewWidth);
+  $('previewWidth').addEventListener('change', savePrefs);
 
   navigator.mediaDevices?.addEventListener?.('devicechange', () => {
     loadDevices(false).catch(() => {});
