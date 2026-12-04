@@ -14,8 +14,8 @@ microfone dos jogadores não é suportada neste modo.
 ## Requisitos
 
 - Windows 10/11, GPU com encoder H.264 por hardware e Python 3.10+.
-- GStreamer MSVC 64-bit 1.22 ou superior, com bindings PyGObject (`gi`) que
-  correspondam à instalação e arquitetura do Python.
+- GStreamer x64 com bindings PyGObject (`gi`) correspondentes à instalação e
+  arquitetura do Python. O lançador usa MSYS2 UCRT64 por padrão.
 - Plugins GStreamer `d3d11`, `webrtc`, `sdp`, `videoconvertscale`, `rtp`,
   `nvcodec`, `amf` ou `qsv`. O áudio requer também `wasapi` e `opus`.
 - O driver da GPU e os componentes do fabricante necessários ao encoder.
@@ -26,10 +26,10 @@ hardware compatível, informa o erro e não inicia uma sessão de vídeo.
 
 ## Instalação do GStreamer
 
-Instale a distribuição **MSVC x86_64** do GStreamer e os pacotes de plugins
-Bad/Good correspondentes à mesma versão. Confirme que `gst-inspect-1.0` está no
-`PATH` e que o Python consegue importar `gi` usando essa instalação. Não misture
-runtime MinGW com Python/GStreamer MSVC.
+O `start-capture.bat` usa o Python/GStreamer MSYS2 UCRT64 em `C:\msys64`.
+Mantenha os plugins, o typelib GI e o Python na mesma instalação. Se usar a
+distribuição **MSVC x86_64** do GStreamer, execute o serviço manualmente com o
+Python e os caminhos DLL dessa distribuição; não misture runtimes.
 
 Verifique os plugins no PowerShell:
 
@@ -54,28 +54,32 @@ python -m pip install -r tools\capture-bridge\requirements.txt
 
 ## Configuração e execução
 
-1. Copie a `HOST_KEY` mostrada no terminal do servidor ou em `/admin`. Defina-a
-   no PC do jogo, junto com a origem exata do site. A origem não inclui caminho
-   nem barra final:
+1. No PC do jogo, configure o `.env` da raiz do projeto com a `HOST_KEY` usada
+   pelo `/host` e a origem exata do site. A origem não inclui caminho nem barra
+   final:
 
-   ```powershell
-   $env:HOST_KEY = "CHAVE_DO_HOST"
-   $env:CAPTURE_ALLOWED_ORIGINS = "https://live.seudominio.com"
-   $env:CAPTURE_PORT = "8766"
+   ```env
+   HOST_KEY=CHAVE_DO_HOST
+   CAPTURE_ALLOWED_ORIGINS=https://live.seudominio.com
+   CAPTURE_PORT=8766
    ```
 
-   Para teste local, a origem padrão já permite `http://localhost:8080` e
+   Se o servidor Play Live estiver neste mesmo PC, o lançador também lê
+   `data/host-key.txt` quando `HOST_KEY` não está definida no `.env`. Para teste
+   local, a origem padrão já permite `http://localhost:8080` e
    `http://127.0.0.1:8080`. Não exponha a porta: o serviço escuta somente em
    `127.0.0.1`.
 
-2. Inicie o serviço:
-
-   ```powershell
-   python tools\capture-bridge\capture.py
-   ```
+2. Inicie `start-capture.bat` na raiz do projeto (duplo clique ou pelo
+   PowerShell). Ele carrega as configurações do `.env`, prepara o ambiente
+   MSYS2 UCRT64 em `C:\msys64` e inicia `capture.py` com faulthandler ativado.
+   Se o MSYS2 estiver instalado em outro diretório, defina `MSYS2_ROOT` no
+   `.env`. Mantenha a janela aberta enquanto usar DXGI.
 
    O terminal informa a porta, as origens permitidas e os erros de plugin.
-   `CAPTURE_PORT` pode ser alterada. Se usar outra porta, abra `/host?capturePort=PORTA`.
+   `CAPTURE_PORT` pode ser alterada. Se usar outra porta, abra
+   `/host?capturePort=PORTA`. A execução manual continua disponível com o Python
+   UCRT64, após definir as mesmas variáveis de ambiente.
 
 3. Abra `/host`, conecte com a mesma chave e selecione **Baixa Latência (DXGI)**.
    Escolha monitor, resolução, FPS e bitrate; clique em **Iniciar captura DXGI**.
@@ -97,6 +101,9 @@ não é zero-copy. GPU, resolução, jogo, rede, TURN e navegador afetam o resul
 O áudio do dispositivo padrão é capturado por WASAPI loopback quando os plugins
 necessários existem. Sem eles, o serviço continua com vídeo e avisa no log. Voz
 dos jogadores não é encaminhada no modo DXGI. Os controles funcionam pelo
+
+Para testar somente o vídeo, defina `CAPTURE_AUDIO=0` no `.env` e reinicie
+`start-capture.bat`. Remova essa opção para voltar a tentar o áudio loopback. Os controles funcionam pelo
 WebSocket de reserva e, como nos outros modos, precisam da ponte de controle
 online.
 

@@ -244,6 +244,10 @@ class CapturePeer:
         LOG.info("Player %s: captura DXGI iniciada com %s.", self.player_slot, encoder_factory)
 
     def _add_audio_branch(self, pipeline: Gst.Pipeline, webrtc: Gst.Element) -> None:
+        if os.environ.get("CAPTURE_AUDIO", "1").strip() == "0":
+            LOG.info("Player %s: áudio loopback desativado por CAPTURE_AUDIO=0.", self.player_slot)
+            return
+
         audio_elements = (
             "wasapisrc",
             "audioconvert",
@@ -374,14 +378,22 @@ class CapturePeer:
         if self.stopped or self.webrtc is None:
             return
         try:
-            if promise.get_result() != Gst.PromiseResult.REPLIED:
+            if promise.wait() != Gst.PromiseResult.REPLIED:
                 raise RuntimeError("webrtcbin não concluiu a criação da oferta.")
             reply = promise.get_reply()
             offer = reply.get_value("offer") if reply is not None else None
             if offer is None:
                 raise RuntimeError("webrtcbin não produziu uma oferta SDP.")
+            LOG.info("Player %s: oferta SDP criada.", self.player_slot)
+            LOG.info("Player %s: serializando SDP da oferta.", self.player_slot)
+            sdp_text = offer.sdp.as_text()
+            LOG.info(
+                "Player %s: SDP da oferta serializado (%s bytes).",
+                self.player_slot,
+                len(sdp_text),
+            )
             local_promise = Gst.Promise.new_with_change_func(
-                self._on_local_description_set, offer
+                self._on_local_description_set, sdp_text
             )
             self.webrtc.emit("set-local-description", offer, local_promise)
         except (AttributeError, GLib.Error, RuntimeError, TypeError) as error:
@@ -390,26 +402,32 @@ class CapturePeer:
     def _on_local_description_set(
         self,
         promise: Gst.Promise,
-        offer: GstWebRTC.WebRTCSessionDescription,
+        sdp_text: str,
     ) -> None:
         if self.stopped:
             return
         try:
-            if promise.get_result() != Gst.PromiseResult.REPLIED:
+            if promise.wait() != Gst.PromiseResult.REPLIED:
                 raise RuntimeError("webrtcbin não concluiu a descrição local.")
         except (AttributeError, GLib.Error, RuntimeError) as error:
             self._report_error(f"Falha ao definir a oferta local: {error}")
             return
+        LOG.info("Player %s: oferta local aplicada.", self.player_slot)
         offer_message = {
             "type": "capture:offer",
             "playerSlot": self.player_slot,
-            "payload": {"type": "offer", "sdp": offer.sdp.as_text()},
+            "payload": {"type": "offer", "sdp": sdp_text},
         }
         with self.candidate_lock:
             self.offer_sent = True
             messages = [offer_message, *self.pending_candidates]
             self.pending_candidates.clear()
             self.service.send_many_from_gst(messages)
+        LOG.info(
+            "Player %s: oferta e %s candidato(s) ICE encaminhados ao host.",
+            self.player_slot,
+            len(messages) - 1,
+        )
 
     def set_remote_answer(self, payload: dict[str, Any]) -> None:
         if self.webrtc is None or payload.get("type") != "answer":
@@ -417,12 +435,18 @@ class CapturePeer:
         sdp_text = payload.get("sdp")
         if not isinstance(sdp_text, str):
             raise ValueError("O answer não contém SDP.")
+        LOG.info(
+            "Player %s: answer recebido (%s bytes); analisando SDP.",
+            self.player_slot,
+            len(sdp_text),
+        )
         result, sdp_message = GstSdp.SDPMessage.new()
         if result != GstSdp.SDPResult.OK:
             raise RuntimeError("Não foi possível alocar a mensagem SDP.")
         result = GstSdp.sdp_message_parse_buffer(sdp_text.encode("utf-8"), sdp_message)
         if result != GstSdp.SDPResult.OK:
             raise ValueError("O SDP recebido do player é inválido.")
+        LOG.info("Player %s: SDP do answer analisado; aplicando à conexão.", self.player_slot)
         answer = GstWebRTC.WebRTCSessionDescription.new(
             GstWebRTC.WebRTCSDPType.ANSWER,
             sdp_message,
@@ -439,18 +463,27 @@ class CapturePeer:
             raise ValueError("Candidato ICE inválido.")
         if candidate.startswith("a="):
             candidate = candidate[2:]
+        LOG.debug(
+            "Player %s: candidato ICE recebido (m-line %s, %s caracteres).",
+            self.player_slot,
+            line_index,
+            len(candidate),
+        )
         self.webrtc.emit("add-ice-candidate", line_index, candidate)
 
     def _on_remote_description_set(self, promise: Gst.Promise, _: Any) -> None:
         if self.stopped:
             return
         try:
+            if promise.wait() != Gst.PromiseResult.REPLIED:
+                self._report_error("webrtcbin não concluiu a aplicação do answer.")
+                return
             reply = promise.get_reply()
             error = reply.get_value("error") if reply is not None and reply.has_field("error") else None
             if error:
                 self._report_error(f"Falha ao aplicar o answer WebRTC: {error}")
-            elif promise.get_result() != Gst.PromiseResult.REPLIED:
-                self._report_error("webrtcbin não concluiu a aplicação do answer.")
+            else:
+                LOG.info("Player %s: answer aplicado pelo webrtcbin.", self.player_slot)
         except (AttributeError, GLib.Error, TypeError) as error:
             self._report_error(f"Falha ao aplicar o answer WebRTC: {error}")
 
@@ -462,6 +495,12 @@ class CapturePeer:
     ) -> None:
         if self.stopped:
             return
+        LOG.debug(
+            "Player %s: candidato ICE local gerado (m-line %s, %s caracteres).",
+            self.player_slot,
+            mline_index,
+            len(candidate),
+        )
         message = {
             "type": "capture:candidate",
             "playerSlot": self.player_slot,
@@ -484,6 +523,7 @@ class CapturePeer:
         if self.stopped:
             return
         state = webrtc.get_property("connection-state")
+        LOG.info("Player %s: estado WebRTC %s.", self.player_slot, state.value_nick)
         if state == GstWebRTC.WebRTCPeerConnectionState.CONNECTED and not self.connected:
             self.connected = True
             self.service.send_from_gst(
