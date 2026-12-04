@@ -112,6 +112,9 @@ class CapturePeer:
         self.config = config
         self.pipeline: Gst.Pipeline | None = None
         self.webrtc: Gst.Element | None = None
+        self.input_channel: Any = None
+        self.input_channel_open = False
+        self.input_route_ok = False
         self.bus: Gst.Bus | None = None
         self.connected = False
         self.stopped = False
@@ -238,10 +241,121 @@ class CapturePeer:
         self.bus.add_signal_watch()
         self.bus.connect("message", self._on_bus_message)
 
+        if pipeline.set_state(Gst.State.READY) == Gst.StateChangeReturn.FAILURE:
+            raise RuntimeError("O pipeline DXGI não preparou o webrtcbin.")
+        self._create_input_channel(webrtc)
         if pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
             raise RuntimeError("O pipeline DXGI não iniciou. Verifique o monitor e os plugins.")
         self._create_offer()
         LOG.info("Player %s: captura DXGI iniciada com %s.", self.player_slot, encoder_factory)
+
+    def _create_input_channel(self, webrtc: Gst.Element) -> None:
+        try:
+            options = Gst.Structure.new_empty("application/data-channel")
+            options.set_value("ordered", False)
+            options.set_value("max-retransmits", 0)
+            channel = webrtc.emit("create-data-channel", "input", options)
+            if channel is None:
+                raise RuntimeError("webrtcbin não criou o DataChannel de comandos.")
+            channel.connect("on-open", self._on_input_channel_open)
+            channel.connect("on-close", self._on_input_channel_close)
+            channel.connect("on-message-string", self._on_input_channel_message)
+            channel.connect("on-error", self._on_input_channel_error)
+        except (AttributeError, GLib.Error, RuntimeError, TypeError, ValueError) as error:
+            self.input_channel = None
+            LOG.warning(
+                "Player %s: DataChannel de comandos indisponível; será usado o WebSocket: %s",
+                self.player_slot,
+                error,
+            )
+            return
+        self.input_channel = channel
+        LOG.info("Player %s: DataChannel de comandos criado.", self.player_slot)
+
+    def _on_input_channel_open(self, channel: Any) -> None:
+        if self.stopped or channel is not self.input_channel:
+            return
+        self.input_channel_open = True
+        LOG.info("Player %s: DataChannel de comandos aberto.", self.player_slot)
+        self._send_input_channel({"k": "route", "ok": self.input_route_ok})
+
+    def _on_input_channel_close(self, channel: Any) -> None:
+        if channel is not self.input_channel:
+            return
+        self.input_channel_open = False
+        if not self.stopped:
+            LOG.warning("Player %s: DataChannel de comandos fechado.", self.player_slot)
+            self.service.send_from_gst(
+                {"type": "capture:input-close", "playerSlot": self.player_slot}
+            )
+
+    def _on_input_channel_error(self, _: Any, error: Any) -> None:
+        if not self.stopped:
+            LOG.warning("Player %s: erro no DataChannel de comandos: %s", self.player_slot, error)
+
+    def _on_input_channel_message(self, _: Any, raw_message: str) -> None:
+        if self.stopped or not isinstance(raw_message, str):
+            return
+        try:
+            message = json.loads(raw_message)
+        except json.JSONDecodeError:
+            LOG.debug("Player %s: mensagem inválida no DataChannel.", self.player_slot)
+            return
+        if not isinstance(message, dict):
+            return
+
+        if message.get("k") == "i":
+            sequence = message.get("s")
+            if (
+                isinstance(sequence, bool)
+                or not isinstance(sequence, int)
+                or sequence < 0
+                or not isinstance(message.get("p"), dict)
+            ):
+                return
+            self.service.send_from_gst(
+                {
+                    "type": "capture:input",
+                    "playerSlot": self.player_slot,
+                    "data": raw_message,
+                }
+            )
+        elif message.get("k") == "ping":
+            probe_id = message.get("id")
+            if isinstance(probe_id, bool) or not isinstance(probe_id, int) or probe_id < 0:
+                return
+            self.service.send_from_gst(
+                {
+                    "type": "capture:input-ping",
+                    "playerSlot": self.player_slot,
+                    "id": probe_id,
+                }
+            )
+
+    def set_input_route(self, available: bool) -> bool:
+        if not self.stopped:
+            self.input_route_ok = available
+            self._send_input_channel({"k": "route", "ok": available})
+        return False
+
+    def send_input_pong(self, probe_id: int) -> bool:
+        if not self.stopped:
+            self._send_input_channel({"k": "pong", "id": probe_id})
+        return False
+
+    def _send_input_channel(self, payload: dict[str, Any]) -> bool:
+        channel = self.input_channel
+        if self.stopped or not self.input_channel_open or channel is None:
+            return False
+        try:
+            sent = channel.send_string(json.dumps(payload, separators=(",", ":")))
+        except (AttributeError, GLib.Error, TypeError, ValueError) as error:
+            LOG.warning("Player %s: falha ao responder no DataChannel: %s", self.player_slot, error)
+            return False
+        if sent is False:
+            LOG.debug("Player %s: DataChannel não aceitou a mensagem.", self.player_slot)
+            return False
+        return True
 
     def _add_audio_branch(self, pipeline: Gst.Pipeline, webrtc: Gst.Element) -> None:
         if os.environ.get("CAPTURE_AUDIO", "1").strip() == "0":
@@ -571,6 +685,8 @@ class CapturePeer:
         if self.pipeline is not None:
             self.pipeline.set_state(Gst.State.NULL)
             self.pipeline = None
+        self.input_channel_open = False
+        self.input_channel = None
         self.webrtc = None
 
 
@@ -697,6 +813,10 @@ class CaptureService:
             await self._for_peer(message, "answer")
             return
 
+        if message_type in ("capture:input-route", "capture:input-pong"):
+            await self._handle_input_channel_message(message)
+            return
+
         if message_type == "capture:candidate":
             await self._for_peer(message, "candidate")
             return
@@ -718,6 +838,31 @@ class CaptureService:
         await self.send(
             {"type": "capture:error", "message": f"Comando desconhecido: {message_type}"}
         )
+
+    async def _handle_input_channel_message(self, message: dict[str, Any]) -> None:
+        try:
+            slot = self.validate_slot(message.get("playerSlot", 1))
+            peer = self.peers.get(slot)
+            if peer is None:
+                return
+            if message.get("type") == "capture:input-route":
+                available = message.get("ok")
+                if not isinstance(available, bool):
+                    raise ValueError("Estado da rota DataChannel inválido.")
+                GLib.idle_add(peer.set_input_route, available)
+                return
+            probe_id = message.get("id")
+            if isinstance(probe_id, bool) or not isinstance(probe_id, int) or probe_id < 0:
+                raise ValueError("Identificador de sonda DataChannel inválido.")
+            GLib.idle_add(peer.send_input_pong, probe_id)
+        except (TypeError, ValueError) as error:
+            await self.send(
+                {
+                    "type": "capture:error",
+                    "playerSlot": message.get("playerSlot", 1),
+                    "message": str(error),
+                }
+            )
 
     async def _for_peer(self, message: dict[str, Any], action: str) -> None:
         try:

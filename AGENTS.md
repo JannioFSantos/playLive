@@ -21,13 +21,16 @@ Servidor Play Live (sinalização WebRTC, relógio, sessão, fila, chat)   │
         │                                                              │
         ├──> Jogador (/play) <── vídeo WebRTC P2P ── PC do jogo (/host)│
         └── comandos: DataChannel P2P ──> /host ──ws://127.0.0.1──> ponte ──> controle virtual
+                        DXGI: DataChannel P2P ──> serviço DXGI ──ws://127.0.0.1──> /host ──> ponte
                         (reserva: WebSocket via servidor ─────────────> ponte)
 ```
 
 - **Vídeo/áudio**: P2P (host → jogador). O servidor só faz a sinalização (`offer`,
   `answer`, `candidate`).
-- **Comandos**: caminho preferido é DataChannel P2P; se cair (ou a ponte local não
-  estiver acessível), o player volta sozinho para o WebSocket.
+- **Comandos**: caminho preferido é DataChannel P2P; nos modos de navegador o
+  `/host` recebe e encaminha os comandos. No DXGI, o DataChannel termina no
+  serviço Python, que os repassa localmente ao `/host`. Se o canal ou a ponte
+  local não estiver acessível, o player volta sozinho para o WebSocket.
 - **A ponte só aplica comandos com sessão ativa** informada pelo servidor.
 
 ## Estrutura
@@ -45,7 +48,7 @@ Servidor Play Live (sinalização WebRTC, relógio, sessão, fila, chat)   │
 | `src/state.js`, `src/store.js`, `src/bus.js` | Persistência JSON, mutações e barramento de eventos |
 | `public/` | Frontend: `index.html`, `admin.html`, `host.html`, `play.html`, `overlay.html` + `assets/*.js` |
 | `tools/gamepad-bridge/` | Ponte de controle (Node): `bridge.js`, `mapping.js`, `vpad.py` |
-| `PlayLivePonte.exe` | Lançador Windows (Rust) com a ponte embutida |
+| `PlayLivePonte.exe` | Lançador Windows (Rust) com ponte de controle e serviço DXGI embutidos |
 | `test/` | Testes com `node --test` (sem dependências) |
 
 ## Comandos
@@ -61,17 +64,23 @@ npm run bridge:dry # ponte sem criar controle virtual
 ## Regras que quebram o sistema se esquecidas
 
 1. **P2P exige a ponte local**: o `/host` precisa abrir `ws://127.0.0.1:8765/local`
-   (porta `BRIDGE_LOCAL_PORT`). Host e ponte têm de rodar **no mesmo PC**. Sem isso,
-   o player usa só o WebSocket (`/host` mostra *ponte local: offline*).
+   (porta `BRIDGE_LOCAL_PORT`). Host e ponte têm de rodar **no mesmo PC**. No DXGI,
+   o serviço de captura também usa o `/host` para encaminhar o DataChannel à ponte.
+   Sem ponte local, o player usa o WebSocket pelo servidor (`/host` mostra
+   *ponte local: offline*).
 2. **HTTPS + ponte local (Private Network Access)**: o Chrome bloqueia a página
    `https://.../host` abrir `ws://127.0.0.1` se a ponte não responder ao preflight
    **e** ao 101 com `Access-Control-Allow-Private-Network`. Isso está em
    `src/ws.js` (`upgradeHeaders`) e no `bridge.js` (`startLocal`). Não remova.
-3. **`PlayLivePonte.exe` é uma CÓPIA da ponte**: ele embute `tools/gamepad-bridge/`.
-   Se a ponte mudar, o `.exe` precisa ser regenerado (projeto Rust em
-   `D:\documentos\programasPython\playliveCentroDeControlePC`): sincronizar `runtime/`,
-   `cargo build --release`, copiar `target\release\playlive-bridge-launcher.exe`
-   para `PlayLivePonte.exe` (no projeto do launcher **e** na raiz deste repositório).
+3. **`PlayLivePonte.exe` embute cópias da ponte e do serviço DXGI**:
+   `tools/gamepad-bridge/` e `tools/capture-bridge/`. Se qualquer um mudar, o
+   `.exe` precisa ser regenerado (projeto Rust em
+   `D:\documentos\programasPython\playliveCentroDeControlePC`): sincronizar
+   `runtime/`, rodar `cargo build --release` e copiar
+   `target\release\playlive-bridge-launcher.exe` para `PlayLivePonte.exe` (no
+   projeto do launcher **e** na raiz deste repositório). O launcher verifica e
+   oferece instalar os requisitos DXGI via winget/MSYS2/pip; a captura só inicia
+   quando o usuário clica em **Iniciar DXGI**.
 4. **`HOST_KEY` do ambiente vence o arquivo**: em `src/config.js`,
    `hostKey: env('HOST_KEY') || persistedSecret('host-key.txt')`. Ao renovar a chave
    com o botão do `/admin`, ela é gravada em `data/host-key.txt`, mas **a do `.env`

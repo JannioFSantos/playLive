@@ -397,6 +397,19 @@ function announceRoute(slot) {
   sendInputChannel(slot, { k: 'route', ok: localReady });
 }
 
+function announceLocalCaptureRoute(slot) {
+  if (!localCapturePeers.has(slot)) return;
+  sendLocalCapture({
+    type: 'capture:input-route',
+    playerSlot: slot,
+    ok: localReady,
+  });
+}
+
+function announceLocalCaptureRoutes() {
+  for (const slot of localCapturePeers) announceLocalCaptureRoute(slot);
+}
+
 function connectLocal() {
   clearTimeout(localTimer);
   if (!key) return;
@@ -429,8 +442,13 @@ function connectLocal() {
       setLocalBadge(true);
       log('Ponte de controle local conectada: comandos por P2P liberados.');
       for (const slot of inputChannels.keys()) announceRoute(slot);
+      announceLocalCaptureRoutes();
     } else if (msg.type === 'pong') {
-      sendInputChannel(Number(msg.playerSlot ?? 1), { k: 'pong', id: msg.id });
+      const slot = Number(msg.playerSlot ?? 1);
+      sendInputChannel(slot, { k: 'pong', id: msg.id });
+      if (localCapturePeers.has(slot)) {
+        sendLocalCapture({ type: 'capture:input-pong', playerSlot: slot, id: msg.id });
+      }
     }
   };
   const down = (event) => {
@@ -443,6 +461,7 @@ function connectLocal() {
     if (was) {
       log('Ponte de controle local desconectada. Comandos voltam pelo WebSocket.', 'warn');
       for (const slot of inputChannels.keys()) announceRoute(slot);
+      announceLocalCaptureRoutes();
     } else if (hint !== localLastError) {
       // Só loga quando a causa muda, para não inundar o painel a cada retentativa.
       log(`Ponte local indisponível: ${hint}`, 'warn');
@@ -810,6 +829,9 @@ function connectLocalCapture() {
       localCaptureConnectReject?.(error);
       if (localCaptureSocket === socket) {
         const wasActive = localCaptureActive;
+        for (const slot of localCapturePeers) {
+          sendLocal({ type: 'release', playerSlot: slot });
+        }
         localCaptureSocket = null;
         localCaptureReady = false;
         localCaptureActive = false;
@@ -912,6 +934,7 @@ function handleLocalCaptureMessage(message) {
     case 'capture:peer-connected':
       localCapturePendingSlots.delete(slot);
       localCapturePeers.add(slot);
+      announceLocalCaptureRoute(slot);
       setLocalCaptureStatus(`Vídeo DXGI conectado ao player ${slot}.`);
       log(`Vídeo DXGI conectado ao player ${slot}.`);
       updateUI();
@@ -919,9 +942,26 @@ function handleLocalCaptureMessage(message) {
       break;
 
     case 'capture:peer-closed':
+      if (localReady) sendLocal({ type: 'release', playerSlot: slot });
       localCapturePeers.delete(slot);
       localCapturePendingSlots.delete(slot);
       updateUI();
+      break;
+
+    case 'capture:input':
+      if (localReady && localCapturePeers.has(slot) && typeof message.data === 'string') {
+        onInputChannelMessage(message.data, slot);
+      }
+      break;
+
+    case 'capture:input-ping':
+      if (localReady && localCapturePeers.has(slot)) {
+        sendLocal({ type: 'ping', id: message.id, playerSlot: slot });
+      }
+      break;
+
+    case 'capture:input-close':
+      if (localReady) sendLocal({ type: 'release', playerSlot: slot });
       break;
 
     case 'capture:audio-warning': {
@@ -1006,6 +1046,7 @@ async function startLocalCapture() {
 async function publishLocalCapture(slot = 1) {
   if (!localCaptureActive || !localCaptureReady || !ws?.ready) return;
   if (localCapturePendingSlots.has(slot)) return;
+  lastInputSeq.set(slot, -1);
   localCapturePendingSlots.add(slot);
   if (!sendLocalCapture({ type: 'capture:publish', playerSlot: slot, iceServers })) {
     localCapturePendingSlots.delete(slot);
@@ -1016,6 +1057,7 @@ async function publishLocalCapture(slot = 1) {
 }
 
 function closeLocalCapturePeer(slot) {
+  if (localReady) sendLocal({ type: 'release', playerSlot: slot });
   localCapturePeers.delete(slot);
   localCapturePendingSlots.delete(slot);
   sendLocalCapture({ type: 'capture:stop', playerSlot: slot });

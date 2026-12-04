@@ -6,10 +6,13 @@ captura e encaminhando a sinalização, mas não captura nem retransmite o víde
 Os modos **Placa de captura** e **Janela do PC** continuam disponíveis e não
 dependem deste serviço.
 
-O serviço abre um pipeline por player conectado (até dois). Os comandos de jogo
-continuam usando o caminho WebSocket de reserva já existente. O áudio do PC é
-tentado via WASAPI loopback quando `wasapisrc` e Opus estão instalados; a voz do
-microfone dos jogadores não é suportada neste modo.
+O serviço abre um pipeline por player conectado (até dois) e negocia um
+DataChannel `input` na mesma conexão WebRTC. Com a ponte de controle local
+conectada, os comandos chegam por P2P ao serviço, que os encaminha ao `/host` e
+à ponte; se o DataChannel ou a ponte local cair, `/play` usa automaticamente o
+WebSocket do servidor como reserva. O áudio do PC é tentado via WASAPI loopback
+quando `wasapisrc` e Opus estão instalados; a voz dos jogadores não é suportada
+neste modo.
 
 ## Requisitos
 
@@ -52,7 +55,17 @@ Instale a dependência WebSocket no mesmo Python que executará o serviço:
 python -m pip install -r tools\capture-bridge\requirements.txt
 ```
 
-## Configuração e execução
+## Usando o PlayLivePonte.exe
+
+O lançador portátil inclui os scripts do serviço DXGI. Na janela **Configurações**,
+confirme a origem permitida (ela é sugerida pela URL WebSocket configurada) e
+clique em **Iniciar DXGI**. O launcher verifica Node, MSYS2 UCRT64, PyGObject,
+GStreamer/WebRTC, plugins DXGI e encoder H.264. Se faltar algo, oferece instalar
+MSYS2 via winget, os pacotes necessários via pacman e `websockets` via pip; cada
+instalação exige confirmação. A captura não inicia automaticamente. O log fica em
+`%LOCALAPPDATA%\PlayLiveBridge\capture.log`.
+
+## Configuração e execução manual
 
 1. No PC do jogo, configure o `.env` da raiz do projeto com a `HOST_KEY` usada
    pelo `/host` e a origem exata do site. A origem não inclui caminho nem barra
@@ -100,12 +113,12 @@ não é zero-copy. GPU, resolução, jogo, rede, TURN e navegador afetam o resul
 
 O áudio do dispositivo padrão é capturado por WASAPI loopback quando os plugins
 necessários existem. Sem eles, o serviço continua com vídeo e avisa no log. Voz
-dos jogadores não é encaminhada no modo DXGI. Os controles funcionam pelo
+dos jogadores não é encaminhada no modo DXGI.
 
 Para testar somente o vídeo, defina `CAPTURE_AUDIO=0` no `.env` e reinicie
-`start-capture.bat`. Remova essa opção para voltar a tentar o áudio loopback. Os controles funcionam pelo
-WebSocket de reserva e, como nos outros modos, precisam da ponte de controle
-online.
+`start-capture.bat`. Remova essa opção para voltar a tentar o áudio loopback.
+Os comandos usam DataChannel P2P quando a ponte de controle está online e
+voltam ao WebSocket do servidor se a rota P2P não estiver disponível.
 
 ## Diagnóstico
 

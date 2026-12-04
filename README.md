@@ -21,11 +21,11 @@ YouTube live --vídeo--> página inicial (/) <--apelido-- Espectadores
                               (reserva: WebSocket via servidor ──────────> ponte)
 ```
 
-- **Página inicial (`/`)**: mostra a live, a fila e o chat próprio. Só quem entrou na fila pode ler e enviar mensagens; o apelido da fila identifica a pessoa.
-- **Painel (`/admin`)**: você cola o link da live, abre a sala, define os minutos e clica em **escolher**. A opção **Escolher automaticamente da fila** chama os próximos jogadores conforme o modo de 1 ou 2 players e avança após o fim da sessão. **STOP** remove o player do PlayLive e limpa fila/chat, mas não encerra a live do YouTube nem uma sessão de jogo ativa.
+- **Página inicial (`/`)**: mostra a live, a fila e o chat próprio. Só quem entrou na fila pode ler e enviar mensagens; o apelido da fila identifica a pessoa. A interface da live seleciona português, inglês ou espanhol conforme o idioma preferido do navegador.
+- **Painel (`/admin`)**: você cola o link da live, abre a sala, define os minutos e escolhe 1 ou 2 jogadores por sessão. A opção **Escolher automaticamente da fila** preenche as vagas conforme o modo escolhido e avança após o fim da sessão. O painel também permite moderar o chat e bloquear/liberar a voz dos jogadores. **STOP** remove o player do Play Live e limpa fila/chat, mas não encerra a live do YouTube nem uma sessão de jogo ativa.
 - **Jogador (`/play`)**: recebe o vídeo do jogo em tempo real e envia comandos por controle físico (Gamepad API) ou pelos controles de toque em celulares e tablets.
-- **Host (`/host`)**: roda no PC do jogo; captura a placa de captura (Xbox) ou uma janela (jogo de PC) e transmite por WebRTC.
-- **Ponte de controle** (`tools/gamepad-bridge`): no Windows, transforma os comandos do jogador em um controle Xbox 360 virtual, para jogos de PC.
+- **Host (`/host`)**: roda no PC do jogo; transmite por WebRTC a partir de uma placa de captura, uma janela ou, opcionalmente, da captura DXGI local. A prévia local pode ser redimensionada ou ocultada sem mudar a imagem enviada.
+- **Ponte de controle** (`tools/gamepad-bridge`): no Windows, transforma os comandos dos jogadores em controles Xbox 360 virtuais independentes, para jogos de PC.
 - O vídeo vai **direto** do host para o jogador (P2P); o servidor cuida da sinalização e mantém a fila e o chat temporário.
 
 ### Controles de toque (`/play`)
@@ -35,6 +35,7 @@ No celular/tablet sem controle físico, o jogador usa controles na tela:
 - **Alavancas flutuantes**: cada alavanca recentra no ponto onde o polegar toca, então o dedo nunca fica "fora" do alcance.
 - **Botões em losango**: o direcional (D-pad) e os botões A/B/X/Y ficam dispostos como num controle físico.
 - **Deslizar entre botões**: dá para arrastar o dedo de um botão para o vizinho — o botão sob o dedo acende e o anterior solta na hora (vale para D-pad, A/B/X/Y, LB/LT e RB/RT).
+- **Multitoque**: cada dedo é acompanhado separadamente; é possível usar as alavancas e os botões ao mesmo tempo. Os comandos são soltos quando o toque termina, é cancelado ou a página perde o foco.
 - Ao conectar um controle físico, os controles de toque somem automaticamente.
 
 ## Requisitos
@@ -69,19 +70,40 @@ O terminal mostra a **senha do painel** e a **chave do host** (se você não as 
    - *Placa de captura (Xbox)*: selecione a placa e o áudio, clique em **Iniciar captura da placa**.
    - *Janela do PC*: abra o jogo, clique em **Escolher janela do jogo** e marque **compartilhar áudio**. Esse clique é manual (o navegador não deixa automatizar) e a janela precisa ficar visível. Se o jogo só roda em **tela cheia exclusiva**, a janela não aparece na lista — use **Tela inteira** no seletor ou a **câmera virtual do OBS** (veja [Jogo em tela cheia](#jogo-em-tela-cheia-fullscreen)).
    - A prévia local do `/host` pode ser ampliada, reduzida ou ocultada em **Largura local da prévia**. Isso não altera a resolução enviada ao jogador; ocultá-la pode aliviar a renderização local, mas não elimina o custo de captura e codificação.
-   - *Baixa Latência (DXGI)*: configure `CAPTURE_ALLOWED_ORIGINS` no `.env` com a origem do site e inicie `start-capture.bat` neste PC. Consulte o [guia DXGI](tools/capture-bridge/README.md).
-2. **(Jogos de PC)** inicie a ponte de controle no mesmo PC: `start-bridge.bat`. O painel passa a mostrar *Ponte de controle: online*.
+   - *Baixa Latência (DXGI)*: no `PlayLivePonte.exe`, confirme a origem permitida em **Configurações** e clique em **Iniciar DXGI**. O launcher verifica e, com sua confirmação, instala MSYS2/GStreamer e os requisitos faltantes. `start-capture.bat` continua disponível para execução manual. Consulte o [guia DXGI](tools/capture-bridge/README.md).
+2. **(Jogos de PC)** inicie a ponte de controle no mesmo PC pelo `PlayLivePonte.exe` (**Conectar**) ou, manualmente, com `start-bridge.bat`. O painel passa a mostrar *Ponte de controle: online*.
 3. **Comece a live** no YouTube (OBS) como sempre.
 4. No `/admin`, cole o link da live, marque **Abrir sala para jogar** e salve. Divulgue `https://SEU-DOMINIO/` no chat e na descrição.
 5. Os espectadores entram na sala com um apelido. Defina os **minutos** e clique em **escolher**. A pessoa vê **Jogar agora** e entra no `/play`.
 6. O **relógio só começa** quando a imagem do jogo aparece para o jogador. Você pode **somar minutos** (+5, +10) ou **encerrar** a qualquer momento.
 7. Ao acabar o tempo, a sessão encerra sozinha e a vaga fica livre para o próximo.
 
+### Modo multiplayer (até dois jogadores)
+
+O modo padrão continua sendo **um jogador por sessão**. Para permitir dois
+jogadores remotos na mesma partida, configure no `.env` do servidor e reinicie:
+
+```env
+MULTIPLAYER=1
+MAX_REMOTE_PLAYERS=2
+```
+
+No `/admin`, selecione **2 players WebRTC** antes de escolher alguém. Na escolha
+manual, escolha um primeiro jogador e depois outro para ocupar a segunda vaga.
+O segundo entra na sessão já em andamento e recebe apenas o **tempo restante**;
+o relógio não reinicia. Cada jogador tem seu próprio slot de comandos e a saída
+de um não encerra a sessão do outro. Com **Escolher automaticamente da fila**
+ativado, as vagas são preenchidas conforme a quantidade selecionada.
+
+`MAX_REMOTE_PLAYERS` aceita 1 ou 2 e só tem efeito com `MULTIPLAYER=1`. A captura
+DXGI também abre uma conexão de vídeo por jogador, até o limite de dois.
+
 ### Voz dos jogadores no OBS
 
 - No `/play`, o jogador toca em **Ligar microfone** e autoriza o acesso quando o navegador pedir. O botão também desliga e libera o microfone.
 - Com dois jogadores na mesma sessão (`MULTIPLAYER=1`), a voz de cada um é encaminhada pelo host diretamente ao outro jogador. A mídia não passa pelo servidor.
 - O host reproduz a voz recebida na saída de áudio padrão do PC. Para incluí-la na live, configure o OBS para capturar essa saída com **Áudio do desktop/Captura de saída de áudio** ou capture o aplicativo Chrome/Edge que está aberto em `/host`.
+- No `/admin`, o host pode bloquear ou liberar a voz dos jogadores para a live.
 - Se o navegador bloquear a reprodução automática no `/host`, clique em **Ativar reprodução de voz**. Use fones para reduzir eco e confirme o medidor do OBS antes de entrar ao vivo.
 
 ### Overlay dos jogadores no OBS
@@ -92,7 +114,7 @@ O terminal mostra a **senha do painel** e a **chave do host** (se você não as 
 
 Regras que o sistema aplica:
 
-- Só **uma pessoa joga por vez**.
+- Por padrão, uma pessoa joga por sessão; com `MULTIPLAYER=1`, podem jogar até **duas pessoas simultaneamente** na mesma sessão.
 - Só é possível escolher com o **host online** (e a **ponte online**, se `REQUIRE_BRIDGE=1`) e o jogo livre.
 - Depois de escolhido, o jogador vê uma **contagem regressiva de 30 segundos** para abrir `/play`. Se não entrar, sai da fila e o próximo é escolhido automaticamente com os mesmos minutos; para voltar a esperar, ele deve entrar novamente. No multiplayer, o lugar que vagou é preenchido sem interromper quem já entrou.
 - Se o jogador entrar, mas a imagem não subir em `PROVISION_TIMEOUT_SEC` (180 s), a sessão é cancelada sem consumir tempo.
@@ -112,13 +134,20 @@ Uma placa de captura só atende **um programa por vez**. Se o OBS (que transmite
 
 No PC do jogo, o modo opcional **Baixa Latência (DXGI)** captura o monitor via
 GStreamer e envia o vídeo por WebRTC diretamente ao player. Ele não substitui
-**Placa de captura** nem **Janela do PC**. Requer a ponte Python/GStreamer local;
-instalação e diagnóstico estão em [tools/capture-bridge/README.md](tools/capture-bridge/README.md).
+**Placa de captura** nem **Janela do PC**. O `PlayLivePonte.exe` inclui o serviço
+DXGI: **Iniciar DXGI** verifica os requisitos e oferece instalá-los com
+confirmação. A origem permitida é sugerida pela URL do servidor e pode ser
+alterada em **Configurações**. O `start-capture.bat` continua como alternativa
+manual; instalação e diagnóstico estão em
+[tools/capture-bridge/README.md](tools/capture-bridge/README.md).
 
-Este modo usa o fallback WebSocket para comandos, pode capturar áudio via WASAPI
-quando disponível e não oferece voz dos jogadores. A cadeia atual copia quadros
-D3D11 para memória do sistema antes da codificação; não é zero-copy nem garante
-uma latência fixa.
+Os comandos usam **DataChannel P2P** como rota preferida quando a ponte de
+controle local está conectada: o serviço DXGI recebe os comandos e os encaminha
+ao `/host` e à ponte local. Se o DataChannel ou a ponte local cair, `/play` volta
+automaticamente ao **WebSocket pelo servidor**. O modo pode capturar áudio via
+WASAPI quando disponível, mas não oferece voz dos jogadores. Desative o áudio
+loopback com `CAPTURE_AUDIO=0`. A cadeia atual copia quadros D3D11 para memória
+do sistema antes da codificação; não é zero-copy nem garante uma latência fixa.
 
 ## Jogo em tela cheia (fullscreen)
 
@@ -173,6 +202,11 @@ A câmera virtual leva **só vídeo**. Para o áudio do jogo:
 | `BRIDGE_DRY_RUN` | `0` | `1` testa a ponte sem criar um controle virtual. |
 | `BRIDGE_LOCAL_PORT` | `8765` | Porta do canal local entre o `/host` e a ponte (só `127.0.0.1`). `0` desliga os comandos por P2P. |
 | `BRIDGE_ALLOWED_ORIGINS` | derivada | Origens extras aceitas no canal local, separadas por vírgula. Por padrão só o site de `BRIDGE_URL`. |
+| `CAPTURE_ALLOWED_ORIGINS` | localhost/127.0.0.1 | Origens permitidas pela ponte DXGI. Em produção, informe a origem exata do site, sem caminho ou barra final. |
+| `CAPTURE_PORT` | `8766` | Porta local da ponte DXGI. |
+| `CAPTURE_AUDIO` | `1` | `0` desativa a captura de áudio WASAPI; útil para testar somente o vídeo. |
+| `CAPTURE_LOG_LEVEL` | `INFO` | Nível de log da ponte DXGI. |
+| `MSYS2_ROOT` | `C:\msys64` | Pasta do MSYS2 UCRT64 usada pelo lançador `start-capture.bat`. |
 
 Copie `.env.example` para `.env` e ajuste as opções necessárias. Para a ponte em um PC separado, use `BRIDGE_URL` (ex.: `wss://SEU-DOMINIO/ws`) e a mesma `HOST_KEY` do servidor. Não versione `.env` nem a pasta `data/`.
 
@@ -201,8 +235,8 @@ No `/play`, abra **stats**. As linhas *comandos P2P* e *comandos WS* mostram o t
 - Para comparar, jogue um tempo normalmente e depois abra o player com `?input=ws` (força o WebSocket) para ver o outro caminho em uso real.
 - A sonda mede o trajeto jogador → ponte → jogador de cada caminho (inclui o servidor no WebSocket e o `/host` no P2P). Ela **não** mede o atraso do vídeo nem do jogo.
 
-1. No PC do jogo, instale **Node 22+** e **Python 3** (marque *Add python.exe to PATH*).
-2. Instale o driver **ViGEmBus** ([releases](https://github.com/nefarius/ViGEmBus/releases)) e reinicie o Windows se pedir. O `start-bridge.bat` instala só a biblioteca Python `vgamepad`; o driver precisa estar instalado antes.
+1. No fluxo manual, instale **Node 22+** e **Python 3** (marque *Add python.exe to PATH*).
+2. Para jogos de PC no fluxo manual, instale o driver **ViGEmBus** ([releases](https://github.com/nefarius/ViGEmBus/releases)) e reinicie o Windows se pedir. O `start-bridge.bat` instala só a biblioteca Python `vgamepad`; o driver precisa estar instalado antes.
 3. Se o servidor está em outra máquina/VPS, crie um `.env` na pasta do projeto **no PC do jogo**:
 
    ```env
@@ -214,9 +248,9 @@ No `/play`, abra **stats**. As linhas *comandos P2P* e *comandos WS* mostram o t
 4. Rode `start-bridge.bat` (ou `npm run bridge`). **Inicie o jogo depois da ponte**.
 5. O `/admin` mostra *Ponte de controle: online*.
 
-Alternativa: baixe o lançador portátil **`PlayLivePonte.exe`** pelo botão **⬇ Ponte** no topo do `/admin`. Ele embute os arquivos da ponte e, na primeira execução, pede a URL do servidor e a `HOST_KEY` (Node 22+ e Python 3 ainda precisam estar instalados).
+Alternativa recomendada: baixe o lançador portátil **`PlayLivePonte.exe`** pelo botão **⬇ Ponte** no topo do `/admin`. Ele embute os scripts da ponte e do serviço DXGI, pede a URL do servidor e a `HOST_KEY` no primeiro uso e oferece instalar os requisitos ausentes após sua confirmação. Para DXGI, clique em **Iniciar DXGI**; a captura não inicia automaticamente.
 
-> O `.exe` embute uma **cópia** de `tools/gamepad-bridge`. Sempre que a ponte mudar, ele precisa ser regenerado; até lá, rode `npm run bridge` no PC do jogo, que usa o código atual.
+> O `.exe` embute **cópias** de `tools/gamepad-bridge` e `tools/capture-bridge`. Sempre que esses componentes mudarem, ele precisa ser regenerado; até lá, use os scripts manuais atualizados.
 
 Se a chave do host vazar, clique em **renovar chave** no `/admin`: a troca é imediata, o `/host` e a ponte abertos são desconectados e passam a exigir a nova (copie a chave mostrada no painel e cole nos dois).
 
@@ -273,7 +307,8 @@ Sem Docker: `node --env-file-if-exists=.env src/server.js` atrás de um proxy co
 ## Apoie o desenvolvimento
 
 Se o Play Live é útil para você, pode pagar um café ao desenvolvedor via Pix.
-O apoio é voluntário, não altera a fila e não dá vantagens no jogo:
+O apoio é voluntário, não altera a fila e não dá vantagens no jogo. A chave pode
+ser copiada pelo botão na página inicial:
 
 **Chave Pix:** `d33a9534-17ca-47f5-a614-59884b9c3962`
 
@@ -308,7 +343,7 @@ O apoio é voluntário, não altera a fila e não dá vantagens no jogo:
 npm test
 ```
 
-Cobrem: sala e escolha de jogadores, chat restrito à fila e moderação, trava de PC offline, relógio e avisos, cancelamento por falta de imagem, e a ponte de controle ponta a ponta com um controle simulado.
+Cobrem: sala e escolha de jogadores, sessões multiplayer com dois slots, chat restrito à fila e moderação, trava de PC offline, relógio e avisos, cancelamento por falta de imagem, e a ponte de controle ponta a ponta com um controle simulado.
 
 ## Estrutura
 
@@ -317,7 +352,7 @@ src/            servidor (HTTP, WebSocket, sessão, live)
 public/         páginas: index (live), play, host, admin
 tools/gamepad-bridge/   ponte de controle (Node + Python/vgamepad)
 tools/capture-bridge/   captura DXGI/GStreamer opcional (Windows)
-PlayLivePonte.exe       lançador portátil da ponte (Windows, baixado pelo /admin)
+PlayLivePonte.exe       lançador portátil da ponte e do serviço DXGI opcional (Windows)
 test/           testes (node --test)
 Dockerfile, docker-compose.yml, docker-compose.coolify.yml, Caddyfile
 ```
