@@ -273,7 +273,11 @@ export function attachRealtime(server) {
         // Quem tem a mídia (host) cria a oferta; o player só responde.
         case 'offer':
           if (role !== 'host') return;
-          return relayToPlayer(Number(msg.playerSlot ?? 1), { type: 'offer', payload: msg.payload });
+          return relayToPlayer(Number(msg.playerSlot ?? 1), {
+            type: 'offer',
+            payload: msg.payload,
+            ...(msg.captureMode === 'local' ? { captureMode: 'local' } : {}),
+          });
 
         case 'answer':
           if (role !== 'viewer') return;

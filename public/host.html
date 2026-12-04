@@ -122,6 +122,7 @@
                 <div class="seg" id="sourceMode">
                   <button type="button" class="seg-btn" data-mode="card">Placa de captura</button>
                   <button type="button" class="seg-btn" data-mode="window">Janela do PC</button>
+                  <button type="button" class="seg-btn" data-mode="local">Baixa Latência (DXGI)</button>
                 </div>
                 <p class="tiny muted mt-4 mb-0" id="sourceHint"></p>
               </div>
@@ -176,6 +177,51 @@
                 <p class="tiny muted mb-0">
                   A captura de janela exige um clique manual e não pode ser iniciada
                   sozinha pelo servidor.
+                </p>
+              </div>
+
+              <div class="stack-sm hidden" id="localFields">
+                <p class="tiny muted mb-0">
+                  Captura a tela via DXGI no próprio PC. Prefira <strong>Janela sem bordas
+                  (Borderless Windowed)</strong>. Requer a ponte Python/GStreamer ativa neste PC;
+                  este modo não usa OBS Virtual Camera nem <code>getDisplayMedia</code>.
+                </p>
+                <p class="tiny muted mb-0">
+                  A mídia vai direto da ponte ao player. O vídeo não aparece nesta prévia; áudio
+                  do jogo depende de WASAPI/Opus instalados; voz dos jogadores não está disponível.
+                  Os comandos usam o fallback WebSocket.
+                </p>
+                <div class="grid-2">
+                  <div class="field">
+                    <label for="localMonitorIndex">Monitor (−1 = principal)</label>
+                    <input id="localMonitorIndex" type="number" min="-1" step="1" value="-1" />
+                  </div>
+                  <div class="field">
+                    <label for="localResSelect">Resolução enviada</label>
+                    <select id="localResSelect">
+                      <option value="1920x1080">1080p</option>
+                      <option value="1280x720" selected>720p</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="localFpsSelect">FPS</label>
+                    <select id="localFpsSelect">
+                      <option value="60" selected>60</option>
+                      <option value="30">30</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="localBitrateSelect">Bitrate de vídeo</label>
+                    <select id="localBitrateSelect">
+                      <option value="12000">12 Mbps</option>
+                      <option value="8000">8 Mbps</option>
+                      <option value="6000" selected>6 Mbps</option>
+                      <option value="3500">3,5 Mbps</option>
+                    </select>
+                  </div>
+                </div>
+                <p class="tiny muted mb-0" id="localCaptureStatus" role="status" aria-live="polite">
+                  Ponte de captura desconectada.
                 </p>
               </div>
 

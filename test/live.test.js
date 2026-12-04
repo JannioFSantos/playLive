@@ -481,10 +481,23 @@ test('live: modo multiplayer cria dois jogadores com slots e links separados', a
     (message) => message.type === 'voice:control' && message.enabled === true,
   ));
 
-  host.ws.send(JSON.stringify({ type: 'offer', playerSlot: 2, payload: { sdp: 'slot-2' } }));
+  host.ws.send(JSON.stringify({
+    type: 'offer',
+    playerSlot: 2,
+    captureMode: 'local',
+    payload: { sdp: 'slot-2' },
+  }));
   await until(() => viewerBia.received.some((message) => message.type === 'offer'));
-  assert.equal(viewerBia.received.find((message) => message.type === 'offer').payload.sdp, 'slot-2');
+  const localCaptureOffer = viewerBia.received.find((message) => message.type === 'offer');
+  assert.equal(localCaptureOffer.payload.sdp, 'slot-2');
+  assert.equal(localCaptureOffer.captureMode, 'local');
   assert.equal(viewerAna.received.some((message) => message.type === 'offer'), false);
+
+  host.ws.send(JSON.stringify({ type: 'offer', playerSlot: 2, payload: { sdp: 'browser-capture' } }));
+  await until(() => viewerBia.received.filter((message) => message.type === 'offer').length === 2);
+  const browserCaptureOffer = viewerBia.received.filter((message) => message.type === 'offer')[1];
+  assert.equal(browserCaptureOffer.payload.sdp, 'browser-capture');
+  assert.equal(browserCaptureOffer.captureMode, undefined);
 
   viewerAna.ws.send(JSON.stringify({
     type: 'input',

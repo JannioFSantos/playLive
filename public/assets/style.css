@@ -373,6 +373,8 @@ input::placeholder { color: var(--muted-2); }
   background: rgba(255, 255, 255, 0.03);
 }
 
+#sourceMode { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
 .seg-btn {
   border: 1px solid transparent;
   background: transparent;

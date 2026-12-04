@@ -27,6 +27,7 @@ let audioPlaybackEnabled = false;
 let microphoneStream = null;
 let microphoneSender = null;
 let voiceEnabled = true;
+let voiceAvailable = true;
 let ended = false;
 let controllerEnabled = true;
 let hostOnline = false;
@@ -237,7 +238,7 @@ async function handleMessage(msg) {
       break;
 
     case 'offer':
-      await handleOffer(msg.payload);
+      await handleOffer(msg.payload, msg.captureMode);
       break;
 
     case 'candidate':
@@ -293,8 +294,11 @@ async function handleMessage(msg) {
 /* WebRTC                                                             */
 /* ------------------------------------------------------------------ */
 
-async function handleOffer(offer) {
+async function handleOffer(offer, captureMode) {
   if (ended) return;
+  voiceAvailable = captureMode !== 'local';
+  if (!voiceAvailable && microphoneStream) stopMicrophone();
+  updateMicrophoneButton(Boolean(microphoneStream));
   closePeer();
 
   try {
@@ -437,12 +441,12 @@ async function enableAudioPlayback() {
 
 function updateMicrophoneButton(enabled) {
   const button = $('btnMic');
-  button.textContent = !voiceEnabled
-    ? 'Voz bloqueada pelo ADM'
-    : enabled ? 'Desligar microfone' : 'Ligar microfone';
+  if (!voiceAvailable) button.textContent = 'Voz indisponível nesta fonte';
+  else if (!voiceEnabled) button.textContent = 'Voz bloqueada pelo ADM';
+  else button.textContent = enabled ? 'Desligar microfone' : 'Ligar microfone';
   button.classList.toggle('btn-primary', enabled);
   button.setAttribute('aria-pressed', String(enabled));
-  button.disabled = ended || !voiceEnabled;
+  button.disabled = ended || !voiceEnabled || !voiceAvailable;
 }
 
 function setVoiceEnabled(enabled) {
@@ -460,7 +464,7 @@ function setVoiceEnabled(enabled) {
 }
 
 async function toggleMicrophone() {
-  if (ended || !voiceEnabled) return;
+  if (ended || !voiceEnabled || !voiceAvailable) return;
   const button = $('btnMic');
   button.disabled = true;
 
@@ -475,7 +479,7 @@ async function toggleMicrophone() {
     stream.getTracks().forEach((track) => track.stop());
     microphoneSender = null;
     updateMicrophoneButton(false);
-    button.disabled = ended || !voiceEnabled;
+    button.disabled = ended || !voiceEnabled || !voiceAvailable;
     return;
   }
 
@@ -495,6 +499,7 @@ async function toggleMicrophone() {
     if (!voiceEnabled) {
       throw new Error('O administrador bloqueou o chat de voz.');
     }
+    if (!voiceAvailable) throw new Error('A voz não está disponível nesta fonte de captura.');
 
     if (pc) {
       const audioTransceiver = pc.getTransceivers()
@@ -515,7 +520,7 @@ async function toggleMicrophone() {
     updateMicrophoneButton(false);
     toast(err.message || 'Não foi possível acessar o microfone.', 'danger', 6000);
   } finally {
-    button.disabled = ended || !voiceEnabled;
+    button.disabled = ended || !voiceEnabled || !voiceAvailable;
   }
 }
 

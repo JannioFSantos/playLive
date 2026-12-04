@@ -97,6 +97,18 @@ Uma placa de captura só atende **um programa por vez**. Se o OBS (que transmite
 - use um **splitter HDMI** com duas placas, ou
 - no caso de jogo de PC, use **captura de janela** no host e uma captura separada no OBS.
 
+## Captura de baixa latência (DXGI)
+
+No PC do jogo, o modo opcional **Baixa Latência (DXGI)** captura o monitor via
+GStreamer e envia o vídeo por WebRTC diretamente ao player. Ele não substitui
+**Placa de captura** nem **Janela do PC**. Requer a ponte Python/GStreamer local;
+instalação e diagnóstico estão em [tools/capture-bridge/README.md](tools/capture-bridge/README.md).
+
+Este modo usa o fallback WebSocket para comandos, pode capturar áudio via WASAPI
+quando disponível e não oferece voz dos jogadores. A cadeia atual copia quadros
+D3D11 para memória do sistema antes da codificação; não é zero-copy nem garante
+uma latência fixa.
+
 ## Jogo em tela cheia (fullscreen)
 
 O seletor do Chrome/Edge no Windows **não lista janelas em tela cheia exclusiva** (DirectX). Se o jogo não aparecer em **Janela do PC**, use uma destas saídas:
@@ -247,15 +259,22 @@ Sem Docker: `node --env-file-if-exists=.env src/server.js` atrás de um proxy co
 - O **apelido não é verificado**: qualquer pessoa pode usar o nome de outra. Não há login nem checagem de inscrito. Quem quiser isso precisa adicionar login com Google/YouTube.
 - Use sempre **HTTPS** em produção (a Gamepad API, WebRTC e cookies seguros dependem disso).
 
+## Apoie o desenvolvimento
+
+Se o Play Live é útil para você, pode pagar um café ao desenvolvedor via Pix.
+O apoio é voluntário, não altera a fila e não dá vantagens no jogo:
+
+**Chave Pix:** `d33a9534-17ca-47f5-a614-59884b9c3962`
+
 ## Limites e avisos
 
 - **Xbox físico:** a ponte cobre jogos **no PC** (controle virtual via ViGEmBus). O console não aceita controle virtual: é preciso um adaptador de hardware ou transmitir o jogo para o PC (app do Xbox) e jogar por lá.
-- **Atraso:** a live no YouTube tem atraso de segundos; **quem joga vê o vídeo pelo `/play` (WebRTC)**, não pela live. Espere cerca de 80 a 150 ms de ponta a ponta.
+- **Atraso:** a live no YouTube tem atraso de segundos; **quem joga vê o vídeo pelo `/play` (WebRTC)**, não pela live. O atraso varia com captura, codificação e rede; o modo DXGI não promete um valor fixo.
 - **Escala:** a sala (apelidos) fica na memória do servidor; ao reiniciar, os espectadores precisam entrar de novo (quem está jogando continua). Limite de 200 pessoas na sala.
 - **Chat próprio:** funciona enquanto a sala da live estiver aberta; só participantes da fila podem ler ou enviar mensagens. As últimas 100 mensagens ficam temporariamente na memória e são apagadas ao fechar/trocar a live ou reiniciar o servidor. No `/admin`, o host pode pausar o envio ou limpar o chat.
 - **Celular/tablet:** o chat próprio funciona na página, sem redirecionar para o YouTube.
 - **Direitos e termos:** dar acesso ao jogo a espectadores pode ferir os termos das plataformas e das desenvolvedoras. Confira antes de usar.
-- **Testado:** servidor, sala, escolha, sessão, relógio, ponte (com sink simulado) e arquivos compose (sintaxe). **Não testado:** Windows com ViGEmBus, imagem Docker construída, Coolify, YouTube real e placa de captura real.
+- **Testado:** servidor, sala, escolha, sessão, relógio, ponte (com sink simulado) e arquivos compose (sintaxe). **Não testado:** Windows com ViGEmBus ou GStreamer/DXGI, imagem Docker construída, Coolify, YouTube real e placa de captura real.
 
 ## Solução de problemas
 
@@ -263,6 +282,7 @@ Sem Docker: `node --env-file-if-exists=.env src/server.js` atrás de um proxy co
 |---|---|
 | Painel recusa escolher: "computador do jogo offline" | `/host` aberto e conectado com a chave certa; ponte rodando (ou `REQUIRE_BRIDGE=0`). |
 | Jogador fica em "preparando" e a sessão cancela | Clique em **Iniciar captura** no `/host` (captura de janela exige clique); aumente `PROVISION_TIMEOUT_SEC`. |
+| Modo DXGI não conecta ou não publica | Confirme o serviço local, `HOST_KEY`, `CAPTURE_ALLOWED_ORIGINS`, a permissão de rede local do navegador e os plugins/encoder ([guia DXGI](tools/capture-bridge/README.md)). |
 | Sem vídeo para o jogador | Configure TURN (`TURN_URL`, usuário, senha); confira portas do TURN. |
 | Jogo não reconhece o controle | Inicie a ponte **antes** do jogo; confira o ViGEmBus; teste com `npm run bridge:dry`. |
 | Comandos sempre por "WebSocket (reserva)" | `/host` mostra *ponte local: offline*? O log do `/host` agora diz o motivo (passe o mouse no selo para ver a URL). Rode a ponte no **mesmo PC** do `/host`, confira `BRIDGE_LOCAL_PORT` (o log da ponte mostra `Canal local em ws://127.0.0.1:PORT/local`) e, quando o site é `https`, **autorize o acesso à rede local** no aviso do navegador (Chrome/Edge: *Local Network Access*). Se o `/host` estiver em outro endereço, inclua a origem em `BRIDGE_ALLOWED_ORIGINS`. Sem TURN, o P2P também pode falhar atrás de CGNAT. |
@@ -285,6 +305,7 @@ Cobrem: sala e escolha de jogadores, chat restrito à fila e moderação, trava 
 src/            servidor (HTTP, WebSocket, sessão, live)
 public/         páginas: index (live), play, host, admin
 tools/gamepad-bridge/   ponte de controle (Node + Python/vgamepad)
+tools/capture-bridge/   captura DXGI/GStreamer opcional (Windows)
 PlayLivePonte.exe       lançador portátil da ponte (Windows, baixado pelo /admin)
 test/           testes (node --test)
 Dockerfile, docker-compose.yml, docker-compose.coolify.yml, Caddyfile

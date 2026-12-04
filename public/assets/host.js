@@ -22,6 +22,19 @@ let readySent = false;
 let bitrateKbps = 6000;
 let fps = 60;
 let captureMode = 'card';
+let localCaptureSocket = null;
+let localCaptureConnectPromise = null;
+let localCaptureConnectResolve = null;
+let localCaptureConnectReject = null;
+let localCaptureConnectTimer = null;
+let localCaptureStartResolve = null;
+let localCaptureStartReject = null;
+let localCaptureStartTimer = null;
+let localCaptureReady = false;
+let localCaptureActive = false;
+let localCaptureStarting = false;
+const localCapturePeers = new Set();
+const localCapturePendingSlots = new Set();
 let iceServers = [];
 let audioCtx = null;
 let analyser = null;
@@ -33,6 +46,7 @@ let voiceOutputEnabled = true;
 // Comandos por P2P: player ──DataChannel──> este host ──ws://127.0.0.1──> ponte.
 const params = new URLSearchParams(location.search);
 const LOCAL_PORT = Number(params.get('bridgePort') || localStorage.getItem('pl_bridge_port') || 8765);
+const CAPTURE_PORT = Number(params.get('capturePort') || localStorage.getItem('pl_capture_port') || 8766);
 let local = null;
 let localReady = false;
 let localTimer = null;
@@ -65,10 +79,14 @@ function restorePrefs() {
   const prefs = JSON.parse(localStorage.getItem('xp_host_prefs') || '{}');
   if (prefs.autoStart === false) $('autoStart').checked = false;
   if (prefs.keepCapture === true) $('keepCapture').checked = true;
-  if (prefs.captureMode === 'window' || prefs.captureMode === 'card') captureMode = prefs.captureMode;
+  if (['card', 'window', 'local'].includes(prefs.captureMode)) captureMode = prefs.captureMode;
   if (prefs.resolution) $('resSelect').value = prefs.resolution;
   if (prefs.fps) $('fpsSelect').value = prefs.fps;
   if (prefs.bitrate) $('bitrateSelect').value = prefs.bitrate;
+  if (prefs.localResolution) $('localResSelect').value = prefs.localResolution;
+  if (prefs.localFps) $('localFpsSelect').value = prefs.localFps;
+  if (prefs.localBitrate) $('localBitrateSelect').value = prefs.localBitrate;
+  if (Number.isInteger(prefs.localMonitorIndex)) $('localMonitorIndex').value = prefs.localMonitorIndex;
   bitrateKbps = Number($('bitrateSelect').value);
   fps = Number($('fpsSelect').value);
   $('videoSelect').dataset.saved = prefs.videoId || '';
@@ -83,6 +101,10 @@ function savePrefs() {
     resolution: $('resSelect').value,
     fps: $('fpsSelect').value,
     bitrate: $('bitrateSelect').value,
+    localResolution: $('localResSelect').value,
+    localFps: $('localFpsSelect').value,
+    localBitrate: $('localBitrateSelect').value,
+    localMonitorIndex: Number($('localMonitorIndex').value),
     videoId: $('videoSelect').value || '',
     audioId: $('audioSelect').value || '',
   }));
@@ -90,17 +112,23 @@ function savePrefs() {
 
 function applyCaptureMode() {
   const windowMode = captureMode === 'window';
+  const localMode = captureMode === 'local';
   for (const btn of document.querySelectorAll('#sourceMode [data-mode]')) {
     btn.classList.toggle('active', btn.dataset.mode === captureMode);
   }
-  $('cardFields').classList.toggle('hidden', windowMode);
+  $('cardFields').classList.toggle('hidden', windowMode || localMode);
   $('windowFields').classList.toggle('hidden', !windowMode);
-  $('btnDetect').classList.toggle('hidden', windowMode);
-  $('btnWindow').classList.toggle('hidden', windowMode);
-  $('btnStart').textContent = windowMode ? 'Escolher janela do jogo' : 'Iniciar captura da placa';
+  $('localFields').classList.toggle('hidden', !localMode);
+  $('btnDetect').classList.toggle('hidden', windowMode || localMode);
+  $('btnWindow').classList.toggle('hidden', !windowMode);
+  $('btnStart').textContent = windowMode
+    ? 'Escolher janela do jogo'
+    : localMode ? 'Iniciar captura DXGI' : 'Iniciar captura da placa';
   $('sourceHint').textContent = windowMode
     ? 'O jogo roda no próprio PC (Steam, emulador ou qualquer app).'
-    : 'O jogo roda em um console ligado à placa de captura HDMI.';
+    : localMode
+      ? 'O jogo roda neste PC e é capturado pela ponte local via DXGI.'
+      : 'O jogo roda em um console ligado à placa de captura HDMI.';
 }
 
 /* ------------------------------------------------------------------ */
@@ -140,6 +168,7 @@ function connect(hostKey) {
     onClose(event) {
       if (event?.code === 4001) log('Outra aba assumiu o papel de host.', 'warn');
       else log('Conexão com o servidor caiu. Tentando reconectar…', 'warn');
+      if (captureMode === 'local' && localCaptureActive) closeLocalCapturePeers();
     },
     onMessage: handleMessage,
   });
@@ -165,6 +194,8 @@ async function handleMessage(msg) {
           await startCapture();
         } else if (captureMode === 'window' && !stream) {
           log('Modo janela: clique em “Escolher janela do jogo” para publicar.', 'warn');
+        } else if (captureMode === 'local' && localCaptureActive) {
+          for (const slot of viewerSlots) await publishLocalCapture(slot);
         } else if (stream && !readySent) {
           sendReady();
         }
@@ -188,6 +219,13 @@ async function handleMessage(msg) {
         viewerSlots.clear();
         updateUI();
         log('Captura mantida ativa, aguardando o próximo jogador.');
+      } else if ($('keepCapture').checked && localCaptureActive) {
+        closePeers();
+        closeLocalCapturePeers();
+        readySent = false;
+        viewerSlots.clear();
+        updateUI();
+        log('Captura DXGI mantida ativa, aguardando o próximo jogador.');
       } else {
         log('Parando captura.');
         teardown();
@@ -200,7 +238,8 @@ async function handleMessage(msg) {
         viewerSlots.add(slot);
         log(`Player ${slot} conectado.`);
         updateUI();
-        if (stream) await publish(slot);
+        if (captureMode === 'local' && localCaptureActive) await publishLocalCapture(slot);
+        else if (stream) await publish(slot);
       }
       break;
 
@@ -209,12 +248,22 @@ async function handleMessage(msg) {
         const slot = Number(msg.playerSlot ?? 1);
         viewerSlots.delete(slot);
         log(`Player ${slot} desconectou (o tempo continua correndo).`, 'warn');
-        closePeer(slot);
+        if (captureMode === 'local') closeLocalCapturePeer(slot);
+        else closePeer(slot);
         updateUI();
       }
       break;
 
     case 'answer':
+      if (captureMode === 'local') {
+        const slot = Number(msg.playerSlot ?? 1);
+        if (!sendLocalCapture({
+          type: 'capture:answer',
+          playerSlot: slot,
+          payload: msg.payload,
+        })) log(`Não foi possível encaminhar o answer do player ${slot}: ponte DXGI desconectada.`, 'error');
+        break;
+      }
       try {
         await peers.get(Number(msg.playerSlot ?? 1))?.setRemoteDescription(msg.payload);
         log(`Negociação WebRTC concluída para o player ${Number(msg.playerSlot ?? 1)}.`);
@@ -224,6 +273,14 @@ async function handleMessage(msg) {
       break;
 
     case 'candidate':
+      if (captureMode === 'local') {
+        sendLocalCapture({
+          type: 'capture:candidate',
+          playerSlot: Number(msg.playerSlot ?? 1),
+          payload: msg.payload,
+        });
+        break;
+      }
       try {
         await peers.get(Number(msg.playerSlot ?? 1))?.addIceCandidate(msg.payload);
       } catch {
@@ -233,7 +290,8 @@ async function handleMessage(msg) {
 
     case 'request-offer': {
       const slot = Number(msg.playerSlot ?? 1);
-      if (stream) await publish(slot);
+      if (captureMode === 'local' && localCaptureActive) await publishLocalCapture(slot);
+      else if (stream) await publish(slot);
       break;
     }
 
@@ -438,13 +496,16 @@ function updateUI() {
   }
 
   $('viewerState').textContent = viewerSlots.size ? `${viewerSlots.size} conectado(s)` : 'não';
-  $('publishState').textContent = [...peers.values()].some((peer) => peer.connectionState === 'connected')
-    ? 'sim'
+  $('publishState').textContent = (
+    [...peers.values()].some((peer) => peer.connectionState === 'connected')
+    || localCapturePeers.size > 0
+  ) ? 'sim'
     : 'não';
 
-  $('btnStart').disabled = Boolean(stream);
-  $('btnStop').disabled = !stream;
-  $('btnPublish').disabled = !stream || !['active', 'provisioning'].includes(status);
+  const captureActive = Boolean(stream || localCaptureActive);
+  $('btnStart').disabled = captureActive || localCaptureStarting;
+  $('btnStop').disabled = !captureActive;
+  $('btnPublish').disabled = !captureActive || !['active', 'provisioning'].includes(status);
 
   if (stream) {
     const track = stream.getVideoTracks()[0];
@@ -452,6 +513,10 @@ function updateUI() {
     $('previewBadge').textContent = settings.width
       ? `${settings.width}×${settings.height} @ ${Math.round(settings.frameRate ?? 0)}`
       : 'sinal ativo';
+  } else if (captureMode === 'local' && localCaptureActive) {
+    $('previewBadge').textContent = localCapturePeers.size
+      ? `DXGI · ${localCapturePeers.size} player(s)`
+      : 'DXGI · aguardando player';
   } else {
     $('previewBadge').textContent = 'sem sinal';
   }
@@ -639,7 +704,8 @@ async function startWindowCapture() {
 }
 
 function sendReady() {
-  if (!ws?.ready || !stream || !session) return;
+  const sourceReady = captureMode === 'local' ? localCapturePeers.size > 0 : Boolean(stream);
+  if (!ws?.ready || !sourceReady || !session) return;
   if (readySent) return;
   const sent = ws.send({ type: 'stream:ready' });
   if (sent) {
@@ -647,6 +713,306 @@ function sendReady() {
     log('Transmissão publicada: o relógio do jogador começou a contar.');
     toast('Transmissão no ar. Relógio iniciado.', 'green', 5000);
   }
+}
+
+function setLocalCaptureStatus(text) {
+  const status = $('localCaptureStatus');
+  if (status) status.textContent = text;
+}
+
+function connectLocalCapture() {
+  if (localCaptureReady && localCaptureSocket?.readyState === WebSocket.OPEN) {
+    return Promise.resolve();
+  }
+  if (localCaptureConnectPromise) return localCaptureConnectPromise;
+  if (!Number.isInteger(CAPTURE_PORT) || CAPTURE_PORT < 1 || CAPTURE_PORT > 65535) {
+    return Promise.reject(new Error('Porta da ponte DXGI inválida. Use /host?capturePort=PORTA.'));
+  }
+
+  const url = `ws://127.0.0.1:${CAPTURE_PORT}/capture`;
+  let socket;
+  try {
+    socket = new WebSocket(url);
+  } catch (err) {
+    return Promise.reject(new Error(`Não foi possível abrir ${url}: ${err.message}`));
+  }
+  localCaptureSocket = socket;
+  setLocalCaptureStatus(`Conectando à ponte em ${url}…`);
+
+  const connection = new Promise((resolve, reject) => {
+    const settle = (callback, value) => {
+      if (!localCaptureConnectResolve && !localCaptureConnectReject) return;
+      clearTimeout(localCaptureConnectTimer);
+      localCaptureConnectTimer = null;
+      localCaptureConnectResolve = null;
+      localCaptureConnectReject = null;
+      callback(value);
+    };
+    localCaptureConnectResolve = () => settle(resolve);
+    localCaptureConnectReject = (error) => settle(reject, error);
+    localCaptureConnectTimer = setTimeout(() => {
+      localCaptureConnectReject?.(new Error(`A ponte DXGI não respondeu em ${url}.`));
+      socket.close();
+    }, 7000);
+
+    socket.onopen = () => {
+      try {
+        socket.send(JSON.stringify({ type: 'capture:hello', key }));
+      } catch (err) {
+        localCaptureConnectReject?.(new Error(`Falha ao autenticar na ponte DXGI: ${err.message}`));
+        socket.close();
+      }
+    };
+    socket.onmessage = (event) => {
+      let message;
+      try {
+        message = JSON.parse(event.data);
+      } catch {
+        log('A ponte DXGI enviou uma mensagem inválida.', 'error');
+        return;
+      }
+      handleLocalCaptureMessage(message);
+    };
+    socket.onerror = () => {};
+    socket.onclose = (event) => {
+      const error = new Error(
+        event.code === 4001
+          ? 'Outra aba do /host já está usando a ponte DXGI.'
+          : `Ponte DXGI desconectada (código ${event.code || 'sem resposta'}).`,
+      );
+      localCaptureConnectReject?.(error);
+      if (localCaptureSocket === socket) {
+        const wasActive = localCaptureActive;
+        localCaptureSocket = null;
+        localCaptureReady = false;
+        localCaptureActive = false;
+        localCaptureStarting = false;
+        localCapturePeers.clear();
+        localCapturePendingSlots.clear();
+        if (localCaptureStartReject) {
+          clearTimeout(localCaptureStartTimer);
+          localCaptureStartReject(error);
+          localCaptureStartResolve = null;
+          localCaptureStartReject = null;
+        }
+        setLocalCaptureStatus('Ponte de captura desconectada.');
+        updateUI();
+        if (wasActive && captureMode === 'local') {
+          log(error.message, 'error');
+          toast('A ponte DXGI desconectou. O vídeo parou.', 'danger', 7000);
+        }
+      }
+    };
+  });
+  localCaptureConnectPromise = connection.finally(() => {
+    localCaptureConnectPromise = null;
+    clearTimeout(localCaptureConnectTimer);
+    localCaptureConnectTimer = null;
+  });
+  return localCaptureConnectPromise;
+}
+
+function sendLocalCapture(message) {
+  if (localCaptureSocket?.readyState !== WebSocket.OPEN) return false;
+  try {
+    localCaptureSocket.send(JSON.stringify(message));
+    return true;
+  } catch (err) {
+    log(`Falha ao enviar comando à ponte DXGI: ${err.message}`, 'error');
+    return false;
+  }
+}
+
+function handleLocalCaptureMessage(message) {
+  const slot = Number(message.playerSlot ?? 1);
+  switch (message.type) {
+    case 'capture:ready':
+      localCaptureReady = true;
+      setLocalCaptureStatus('Ponte conectada; autenticação concluída.');
+      log(`Ponte DXGI conectada em ws://127.0.0.1:${CAPTURE_PORT}.`);
+      localCaptureConnectResolve?.();
+      break;
+
+    case 'capture:started':
+      localCaptureActive = true;
+      localCaptureStarting = false;
+      setLocalCaptureStatus('Captura DXGI ativa; aguardando player para iniciar o encoder.');
+      log('Ponte DXGI armada. A captura WebRTC começa quando um player entrar.');
+      updateUI();
+      if (localCaptureStartResolve) {
+        clearTimeout(localCaptureStartTimer);
+        localCaptureStartResolve();
+        localCaptureStartResolve = null;
+        localCaptureStartReject = null;
+      }
+      for (const playerSlot of viewerSlots) publishLocalCapture(playerSlot);
+      break;
+
+    case 'capture:stopped':
+      if (message.playerSlot !== undefined) {
+        localCapturePeers.delete(slot);
+        localCapturePendingSlots.delete(slot);
+      } else {
+        localCaptureActive = false;
+        localCaptureStarting = false;
+        localCapturePeers.clear();
+        localCapturePendingSlots.clear();
+        setLocalCaptureStatus('Captura DXGI parada.');
+      }
+      updateUI();
+      break;
+
+    case 'capture:offer':
+      if (!ws?.ready || !ws.send({
+        type: 'offer',
+        payload: message.payload,
+        playerSlot: slot,
+        captureMode: 'local',
+      })) {
+        localCapturePendingSlots.delete(slot);
+        log(`Não foi possível encaminhar a oferta DXGI do player ${slot} ao servidor.`, 'error');
+      } else {
+        log(`Oferta DXGI do player ${slot} encaminhada ao servidor.`);
+      }
+      break;
+
+    case 'capture:candidate':
+      if (!ws?.ready || !ws.send({ type: 'candidate', payload: message.payload, playerSlot: slot })) {
+        log(`Não foi possível encaminhar ICE da ponte DXGI para o player ${slot}.`, 'warn');
+      }
+      break;
+
+    case 'capture:peer-connected':
+      localCapturePendingSlots.delete(slot);
+      localCapturePeers.add(slot);
+      setLocalCaptureStatus(`Vídeo DXGI conectado ao player ${slot}.`);
+      log(`Vídeo DXGI conectado ao player ${slot}.`);
+      updateUI();
+      sendReady();
+      break;
+
+    case 'capture:peer-closed':
+      localCapturePeers.delete(slot);
+      localCapturePendingSlots.delete(slot);
+      updateUI();
+      break;
+
+    case 'capture:audio-warning': {
+      const warning = message.message || `Áudio indisponível para o player ${slot}.`;
+      setLocalCaptureStatus(`Vídeo DXGI ativo; ${warning}`);
+      log(`Áudio DXGI: ${warning}`, 'warn');
+      if (captureMode === 'local') toast(warning, 'warn', 7000);
+      break;
+    }
+
+    case 'capture:error': {
+      const error = new Error(message.message || 'Erro desconhecido na ponte DXGI.');
+      if (message.playerSlot !== undefined) {
+        localCapturePendingSlots.delete(slot);
+        localCapturePeers.delete(slot);
+      }
+      if (localCaptureStartReject) {
+        clearTimeout(localCaptureStartTimer);
+        localCaptureStartReject(error);
+        localCaptureStartResolve = null;
+        localCaptureStartReject = null;
+      }
+      setLocalCaptureStatus(`Erro: ${error.message}`);
+      log(`Ponte DXGI: ${error.message}`, 'error');
+      if (captureMode === 'local') toast(`Falha na captura DXGI: ${error.message}`, 'danger', 8000);
+      updateUI();
+      break;
+    }
+
+    default:
+      log(`Mensagem desconhecida da ponte DXGI: ${message.type}`, 'warn');
+  }
+}
+
+async function startLocalCapture() {
+  if (localCaptureActive || localCaptureStarting) return;
+  localCaptureStarting = true;
+  updateUI();
+
+  try {
+    await connectLocalCapture();
+    const [width, height] = $('localResSelect').value.split('x').map(Number);
+    const monitorIndex = Number($('localMonitorIndex').value);
+    const localFps = Number($('localFpsSelect').value);
+    const localBitrate = Number($('localBitrateSelect').value);
+    if (!Number.isInteger(monitorIndex) || monitorIndex < -1) {
+      throw new Error('Índice de monitor inválido; use -1 para o monitor principal.');
+    }
+
+    const started = new Promise((resolve, reject) => {
+      localCaptureStartResolve = resolve;
+      localCaptureStartReject = reject;
+      localCaptureStartTimer = setTimeout(() => {
+        localCaptureStartResolve = null;
+        localCaptureStartReject = null;
+        reject(new Error('A ponte DXGI não confirmou o início da captura.'));
+      }, 10000);
+    });
+    if (!sendLocalCapture({
+      type: 'capture:start',
+      config: { width, height, fps: localFps, bitrate: localBitrate, monitorIndex, iceServers },
+    })) {
+      clearTimeout(localCaptureStartTimer);
+      localCaptureStartTimer = null;
+      localCaptureStartResolve = null;
+      localCaptureStartReject = null;
+      throw new Error('A conexão com a ponte DXGI foi perdida.');
+    }
+    setLocalCaptureStatus('Iniciando captura DXGI…');
+    await started;
+    savePrefs();
+  } catch (err) {
+    localCaptureStarting = false;
+    setLocalCaptureStatus(`Não foi possível iniciar: ${err.message}`);
+    log(`Falha ao iniciar a ponte DXGI: ${err.message}`, 'error');
+    toast(`Não foi possível iniciar DXGI: ${err.message}`, 'danger', 8000);
+  } finally {
+    updateUI();
+  }
+}
+
+async function publishLocalCapture(slot = 1) {
+  if (!localCaptureActive || !localCaptureReady || !ws?.ready) return;
+  if (localCapturePendingSlots.has(slot)) return;
+  localCapturePendingSlots.add(slot);
+  if (!sendLocalCapture({ type: 'capture:publish', playerSlot: slot, iceServers })) {
+    localCapturePendingSlots.delete(slot);
+    log(`Não foi possível iniciar a transmissão DXGI para o player ${slot}.`, 'error');
+    return;
+  }
+  log(`Solicitando transmissão DXGI para o player ${slot}…`);
+}
+
+function closeLocalCapturePeer(slot) {
+  localCapturePeers.delete(slot);
+  localCapturePendingSlots.delete(slot);
+  sendLocalCapture({ type: 'capture:stop', playerSlot: slot });
+}
+
+function closeLocalCapturePeers() {
+  for (const slot of new Set([...localCapturePeers, ...localCapturePendingSlots])) {
+    closeLocalCapturePeer(slot);
+  }
+}
+
+function stopLocalCapture() {
+  sendLocalCapture({ type: 'capture:stop' });
+  localCaptureActive = false;
+  localCaptureStarting = false;
+  localCapturePeers.clear();
+  localCapturePendingSlots.clear();
+  if (localCaptureStartReject) {
+    clearTimeout(localCaptureStartTimer);
+    localCaptureStartReject(new Error('Captura DXGI interrompida.'));
+    localCaptureStartResolve = null;
+    localCaptureStartReject = null;
+  }
+  setLocalCaptureStatus('Captura DXGI parada.');
 }
 
 async function publish(slot = 1) {
@@ -840,6 +1206,7 @@ function closePeers() {
 function teardown() {
   closePeers();
   stopMeter();
+  if (localCaptureActive || localCaptureStarting) stopLocalCapture();
   if (stream) {
     stream.getTracks().forEach((t) => t.stop());
     stream = null;
@@ -1035,22 +1402,34 @@ function bindUI() {
 
   $('btnStart').addEventListener('click', () => {
     if (captureMode === 'window') return startWindowCapture();
+    if (captureMode === 'local') return startLocalCapture();
     return startCapture();
   });
   $('btnWindow').addEventListener('click', startWindowCapture);
   $('sourceMode').addEventListener('click', (event) => {
     const btn = event.target.closest('[data-mode]');
     if (!btn || btn.dataset.mode === captureMode) return;
-    if (stream) return toast('Pare a captura antes de trocar a fonte.', 'warn');
+    if (stream || localCaptureActive || localCaptureStarting) {
+      return toast('Pare a captura antes de trocar a fonte.', 'warn');
+    }
     captureMode = btn.dataset.mode;
     savePrefs();
     applyCaptureMode();
   });
   $('btnStop').addEventListener('click', () => {
-    if (stream && !confirm('Parar a captura? O jogador vai ficar sem imagem, mas o relógio continua.')) return;
+    if ((stream || localCaptureActive)
+      && !confirm('Parar a captura? O jogador vai ficar sem imagem, mas o relógio continua.')) return;
     teardown();
   });
   $('btnPublish').addEventListener('click', async () => {
+    if (captureMode === 'local') {
+      if (!localCaptureActive) return toast('Inicie a captura DXGI primeiro.', 'warn');
+      if (!['provisioning', 'active'].includes(session?.status)) {
+        return toast('Não há sessão ativa para publicar.', 'warn');
+      }
+      await publishLocalCapture();
+      return;
+    }
     if (!stream) return toast('Inicie a captura primeiro.', 'warn');
     if (!['provisioning', 'active'].includes(session?.status)) {
       return toast('Não há sessão ativa para publicar.', 'warn');
@@ -1062,7 +1441,11 @@ function bindUI() {
     $('log').innerHTML = '';
   });
 
-  for (const id of ['videoSelect', 'audioSelect', 'resSelect', 'fpsSelect', 'bitrateSelect', 'autoStart', 'keepCapture']) {
+  for (const id of [
+    'videoSelect', 'audioSelect', 'resSelect', 'fpsSelect', 'bitrateSelect',
+    'localMonitorIndex', 'localResSelect', 'localFpsSelect', 'localBitrateSelect',
+    'autoStart', 'keepCapture',
+  ]) {
     $(id).addEventListener('change', savePrefs);
   }
 
@@ -1071,7 +1454,9 @@ function bindUI() {
   });
 
   window.addEventListener('beforeunload', () => {
+    sendLocalCapture({ type: 'capture:stop' });
     stream?.getTracks().forEach((t) => t.stop());
     for (const peer of peers.values()) peer.close();
+    localCaptureSocket?.close();
   });
 }
