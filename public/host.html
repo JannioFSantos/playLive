@@ -109,6 +109,7 @@
                   <button type="button" class="seg-btn" data-mode="card">Placa de captura</button>
                   <button type="button" class="seg-btn" data-mode="window">Janela do PC</button>
                   <button type="button" class="seg-btn" data-mode="local">Baixa Latência (DXGI)</button>
+                  <button type="button" class="seg-btn" data-mode="zero-copy">GPU Zero-Copy</button>
                 </div>
                 <p class="tiny muted mt-4 mb-0" id="sourceHint"></p>
               </div>
@@ -167,12 +168,12 @@
               </div>
 
               <div class="stack-sm hidden" id="localFields">
-                <p class="tiny muted mb-0">
+                <p class="tiny muted mb-0" id="localCaptureDescription">
                   Captura a tela via DXGI no próprio PC. Prefira <strong>Janela sem bordas
                   (Borderless Windowed)</strong>. Requer a ponte Python/GStreamer ativa neste PC;
                   este modo não usa OBS Virtual Camera nem <code>getDisplayMedia</code>.
                 </p>
-                <p class="tiny muted mb-0">
+                <p class="tiny muted mb-0" id="localCaptureDetails">
                   A mídia vai direto da ponte ao player. O vídeo não aparece nesta prévia; áudio
                   do jogo depende de WASAPI/Opus instalados; voz dos jogadores não está disponível.
                   Os comandos usam o fallback WebSocket.

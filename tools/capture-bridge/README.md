@@ -4,7 +4,9 @@ Este serviço opcional captura um monitor do PC do jogo com DXGI/D3D11 e envia
 vídeo H.264 por WebRTC diretamente ao player. O `/host` continua controlando a
 captura e encaminhando a sinalização, mas não captura nem retransmite o vídeo.
 Os modos **Placa de captura** e **Janela do PC** continuam disponíveis e não
-dependem deste serviço.
+dependem deste serviço. Há dois modos DXGI: **Baixa Latência (DXGI)**, compatível
+com o pipeline existente, e **GPU Zero-Copy**, que exige encoder H.264 com
+entrada `D3D11Memory`.
 
 O serviço abre um pipeline por player conectado (até dois). Os comandos de jogo
 continuam usando o caminho WebSocket de reserva já existente. O áudio do PC é
@@ -20,9 +22,12 @@ microfone dos jogadores não é suportada neste modo.
   `nvcodec`, `amf` ou `qsv`. O áudio requer também `wasapi` e `opus`.
 - O driver da GPU e os componentes do fabricante necessários ao encoder.
 
-O serviço procura, nesta ordem, `nvh264enc`, `amfh264enc` e `qsvh264enc`. Ele
-usa apenas elementos/propriedades que encontra; se não houver encoder por
-hardware compatível, informa o erro e não inicia uma sessão de vídeo.
+O modo DXGI padrão procura, nesta ordem, `nvh264enc`, `amfh264enc` e
+`qsvh264enc`. O modo GPU Zero-Copy testa os caps de entrada e só seleciona um
+encoder que aceite `video/x-raw(memory:D3D11Memory),format=NV12`. A mera
+presença do plugin não garante suporte. Se nenhum encoder compatível estiver
+disponível, o `/host` avisa e volta ao modo DXGI padrão, que copia os quadros
+para memória do sistema.
 
 ## Instalação do GStreamer
 
@@ -81,8 +86,9 @@ python -m pip install -r tools\capture-bridge\requirements.txt
    `/host?capturePort=PORTA`. A execução manual continua disponível com o Python
    UCRT64, após definir as mesmas variáveis de ambiente.
 
-3. Abra `/host`, conecte com a mesma chave e selecione **Baixa Latência (DXGI)**.
-   Escolha monitor, resolução, FPS e bitrate; clique em **Iniciar captura DXGI**.
+3. Abra `/host` e conecte com a mesma chave. Selecione **Baixa Latência (DXGI)**
+   ou **GPU Zero-Copy**. Escolha monitor, resolução, FPS e bitrate; clique no
+   botão de início correspondente ao modo.
    Quando um player entrar, a ponte cria a oferta WebRTC e envia o vídeo direto
    para ele. A prévia do `/host` fica vazia de propósito neste modo.
 
@@ -92,11 +98,18 @@ servidores STUN/TURN que o servidor Play Live entrega ao host.
 
 ## Latência, áudio e compatibilidade
 
-O modo usa captura DXGI e encoder H.264 por hardware com configurações de baixa
-latência, mas **não garante** um atraso fixo. A cadeia atual baixa o quadro
-D3D11 para memória do sistema antes de codificá-lo, pois os encoders H.264
-detectados não aceitam diretamente `D3D11Memory`; portanto, esta implementação
-não é zero-copy. GPU, resolução, jogo, rede, TURN e navegador afetam o resultado.
+**Baixa Latência (DXGI)** usa encoder H.264 por hardware, mas baixa o quadro
+D3D11 para memória do sistema antes da codificação. **GPU Zero-Copy** tenta
+manter os quadros em `D3D11Memory` até um encoder que anuncie suporte a essa
+memória; não é uma promessa de ausência de toda cópia dentro da GPU ou no envio
+dos pacotes. Se a compatibilidade ou a negociação falhar, o host retorna ao
+modo DXGI padrão com aviso. Nenhum modo garante um atraso fixo: GPU, resolução,
+jogo, rede, TURN e navegador afetam o resultado.
+
+A negociação GPU Zero-Copy depende do driver, da versão dos plugins e da
+compatibilidade de dispositivo entre a captura D3D11 e o encoder. Confirme no
+log do GStreamer que os caps brutos negociados mantêm `memory:D3D11Memory` e
+teste no Windows com a GPU real antes de depender deste modo em produção.
 
 O áudio do dispositivo padrão é capturado por WASAPI loopback quando os plugins
 necessários existem. Sem eles, o serviço continua com vídeo e avisa no log. Voz

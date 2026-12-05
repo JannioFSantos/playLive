@@ -88,6 +88,9 @@ npm run bridge:dry # ponte sem criar controle virtual
 - Botão **renovar chave** no `/admin` (`rotate_host_key`): gera nova chave, persiste
   e desconecta host/ponte autenticados com a antiga.
 - Aviso de *ponte local indisponível* no painel do `/host`.
+- Modo adicional **GPU Zero-Copy** no `/host`: captura DXGI com `D3D11Memory`,
+  seleciona encoder H.264 por caps e volta ao DXGI padrão com aviso se não houver
+  compatibilidade. Não confundir com o modo **Baixa Latência (DXGI)** preexistente.
 - `PlayLivePonte.exe` regenerado com a correção de PNA (commit `3d45b6f`).
 - Controles de toque do `/play` (em `public/assets/play.js` + `style.css`): alavancas
   flutuantes (recentram no toque), botões do D-pad e A/B/X/Y em losango, e deslize

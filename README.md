@@ -69,7 +69,7 @@ O terminal mostra a **senha do painel** e a **chave do host** (se você não as 
    - *Placa de captura (Xbox)*: selecione a placa e o áudio, clique em **Iniciar captura da placa**.
    - *Janela do PC*: abra o jogo, clique em **Escolher janela do jogo** e marque **compartilhar áudio**. Esse clique é manual (o navegador não deixa automatizar) e a janela precisa ficar visível. Se o jogo só roda em **tela cheia exclusiva**, a janela não aparece na lista — use **Tela inteira** no seletor ou a **câmera virtual do OBS** (veja [Jogo em tela cheia](#jogo-em-tela-cheia-fullscreen)).
    - A prévia local do `/host` pode ser ampliada, reduzida ou ocultada em **Largura local da prévia**. Isso não altera a resolução enviada ao jogador; ocultá-la pode aliviar a renderização local, mas não elimina o custo de captura e codificação.
-   - *Baixa Latência (DXGI)*: configure `CAPTURE_ALLOWED_ORIGINS` no `.env` com a origem do site e inicie `start-capture.bat` neste PC. Consulte o [guia DXGI](tools/capture-bridge/README.md).
+   - *Baixa Latência (DXGI)* ou *GPU Zero-Copy*: configure `CAPTURE_ALLOWED_ORIGINS` no `.env` com a origem do site e inicie `start-capture.bat` neste PC. Zero-Copy depende de encoder com entrada `D3D11Memory`; se indisponível, o host usa DXGI padrão. Consulte o [guia DXGI](tools/capture-bridge/README.md).
 2. **(Jogos de PC)** inicie a ponte de controle no mesmo PC: `start-bridge.bat`. O painel passa a mostrar *Ponte de controle: online*.
 3. **Comece a live** no YouTube (OBS) como sempre.
 4. No `/admin`, cole o link da live, marque **Abrir sala para jogar** e salve. Divulgue `https://SEU-DOMINIO/` no chat e na descrição.
@@ -110,15 +110,18 @@ Uma placa de captura só atende **um programa por vez**. Se o OBS (que transmite
 
 ## Captura de baixa latência (DXGI)
 
-No PC do jogo, o modo opcional **Baixa Latência (DXGI)** captura o monitor via
-GStreamer e envia o vídeo por WebRTC diretamente ao player. Ele não substitui
-**Placa de captura** nem **Janela do PC**. Requer a ponte Python/GStreamer local;
-instalação e diagnóstico estão em [tools/capture-bridge/README.md](tools/capture-bridge/README.md).
+No PC do jogo, os modos opcionais **Baixa Latência (DXGI)** e **GPU Zero-Copy**
+capturam o monitor via GStreamer e enviam o vídeo por WebRTC diretamente ao
+player. Eles não substituem **Placa de captura** nem **Janela do PC**. Requerem
+a ponte Python/GStreamer local; instalação e diagnóstico estão em
+[tools/capture-bridge/README.md](tools/capture-bridge/README.md).
 
-Este modo usa o fallback WebSocket para comandos, pode capturar áudio via WASAPI
-quando disponível e não oferece voz dos jogadores. A cadeia atual copia quadros
-D3D11 para memória do sistema antes da codificação; não é zero-copy nem garante
-uma latência fixa.
+Ambos usam o fallback WebSocket para comandos, podem capturar áudio via WASAPI
+quando disponível e não oferecem voz dos jogadores. **Baixa Latência (DXGI)**
+copia quadros D3D11 para memória do sistema. **GPU Zero-Copy** tenta manter os
+quadros na memória D3D11 até um encoder compatível; se não houver suporte, volta
+ao DXGI padrão com aviso. A compatibilidade depende da GPU, do driver e dos
+plugins instalados, e nenhum modo garante latência fixa.
 
 ## Jogo em tela cheia (fullscreen)
 
@@ -285,7 +288,7 @@ O apoio é voluntário, não altera a fila e não dá vantagens no jogo:
 - **Chat próprio:** funciona enquanto a sala da live estiver aberta; só participantes da fila podem ler ou enviar mensagens. As últimas 100 mensagens ficam temporariamente na memória e são apagadas ao fechar/trocar a live ou reiniciar o servidor. No `/admin`, o host pode pausar o envio ou limpar o chat.
 - **Celular/tablet:** o chat próprio funciona na página, sem redirecionar para o YouTube.
 - **Direitos e termos:** dar acesso ao jogo a espectadores pode ferir os termos das plataformas e das desenvolvedoras. Confira antes de usar.
-- **Testado:** servidor, sala, escolha, sessão, relógio, ponte (com sink simulado) e arquivos compose (sintaxe). **Não testado:** Windows com ViGEmBus ou GStreamer/DXGI, imagem Docker construída, Coolify, YouTube real e placa de captura real.
+- **Testado:** servidor, sala, escolha, sessão, relógio, ponte (com sink simulado) e arquivos compose (sintaxe). **Não testado:** Windows com ViGEmBus ou GStreamer/DXGI (incluindo GPU Zero-Copy), imagem Docker construída, Coolify, YouTube real e placa de captura real.
 
 ## Solução de problemas
 
@@ -294,6 +297,7 @@ O apoio é voluntário, não altera a fila e não dá vantagens no jogo:
 | Painel recusa escolher: "computador do jogo offline" | `/host` aberto e conectado com a chave certa; ponte rodando (ou `REQUIRE_BRIDGE=0`). |
 | Jogador fica em "preparando" e a sessão cancela | Clique em **Iniciar captura** no `/host` (captura de janela exige clique); aumente `PROVISION_TIMEOUT_SEC`. |
 | Modo DXGI não conecta ou não publica | Confirme o serviço local, `HOST_KEY`, `CAPTURE_ALLOWED_ORIGINS`, a permissão de rede local do navegador e os plugins/encoder ([guia DXGI](tools/capture-bridge/README.md)). |
+| GPU Zero-Copy volta para DXGI padrão | O encoder ou a negociação não aceitou `D3D11Memory`; veja o log da ponte e valide a compatibilidade da GPU/driver com o guia DXGI. |
 | Sem vídeo para o jogador | Configure TURN (`TURN_URL`, usuário, senha); confira portas do TURN. |
 | Jogo não reconhece o controle | Inicie a ponte **antes** do jogo; confira o ViGEmBus; teste com `npm run bridge:dry`. |
 | Comandos sempre por "WebSocket (reserva)" | `/host` mostra *ponte local: offline*? O log do `/host` agora diz o motivo (passe o mouse no selo para ver a URL). Rode a ponte no **mesmo PC** do `/host`, confira `BRIDGE_LOCAL_PORT` (o log da ponte mostra `Canal local em ws://127.0.0.1:PORT/local`) e, quando o site é `https`, **autorize o acesso à rede local** no aviso do navegador (Chrome/Edge: *Local Network Access*). Se o `/host` estiver em outro endereço, inclua a origem em `BRIDGE_ALLOWED_ORIGINS`. Sem TURN, o P2P também pode falhar atrás de CGNAT. |

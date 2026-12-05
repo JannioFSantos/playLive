@@ -33,6 +33,8 @@ let localCaptureStartTimer = null;
 let localCaptureReady = false;
 let localCaptureActive = false;
 let localCaptureStarting = false;
+let localCaptureFallbackInProgress = false;
+let localCaptureConfig = null;
 const localCapturePeers = new Set();
 const localCapturePendingSlots = new Set();
 let iceServers = [];
@@ -79,7 +81,9 @@ function restorePrefs() {
   const prefs = JSON.parse(localStorage.getItem('xp_host_prefs') || '{}');
   if (prefs.autoStart === false) $('autoStart').checked = false;
   if (prefs.keepCapture === true) $('keepCapture').checked = true;
-  if (['card', 'window', 'local'].includes(prefs.captureMode)) captureMode = prefs.captureMode;
+  if (['card', 'window', 'local', 'zero-copy'].includes(prefs.captureMode)) {
+    captureMode = prefs.captureMode;
+  }
   if (prefs.resolution) $('resSelect').value = prefs.resolution;
   if (prefs.fps) $('fpsSelect').value = prefs.fps;
   if (prefs.bitrate) $('bitrateSelect').value = prefs.bitrate;
@@ -137,7 +141,8 @@ function applyPreviewWidth() {
 
 function applyCaptureMode() {
   const windowMode = captureMode === 'window';
-  const localMode = captureMode === 'local';
+  const localMode = isLocalCaptureMode();
+  const zeroCopyMode = captureMode === 'zero-copy';
   for (const btn of document.querySelectorAll('#sourceMode [data-mode]')) {
     btn.classList.toggle('active', btn.dataset.mode === captureMode);
   }
@@ -148,12 +153,25 @@ function applyCaptureMode() {
   $('btnWindow').classList.toggle('hidden', !windowMode);
   $('btnStart').textContent = windowMode
     ? 'Escolher janela do jogo'
-    : localMode ? 'Iniciar captura DXGI' : 'Iniciar captura da placa';
+    : zeroCopyMode ? 'Iniciar GPU Zero-Copy'
+      : localMode ? 'Iniciar captura DXGI' : 'Iniciar captura da placa';
   $('sourceHint').textContent = windowMode
     ? 'O jogo roda no próprio PC (Steam, emulador ou qualquer app).'
-    : localMode
+    : zeroCopyMode
+      ? 'DXGI mantém os quadros na memória D3D11 até um encoder compatível.'
+      : localMode
       ? 'O jogo roda neste PC e é capturado pela ponte local via DXGI.'
       : 'O jogo roda em um console ligado à placa de captura HDMI.';
+  $('localCaptureDescription').innerHTML = zeroCopyMode
+    ? 'Captura DXGI com conversão e codificação em <strong>D3D11Memory</strong>. Requer encoder H.264 que aceite essa memória na GPU.'
+    : 'Captura a tela via DXGI no próprio PC. Prefira <strong>Janela sem bordas (Borderless Windowed)</strong>. Requer a ponte Python/GStreamer ativa neste PC; este modo não usa OBS Virtual Camera nem <code>getDisplayMedia</code>.';
+  $('localCaptureDetails').textContent = zeroCopyMode
+    ? 'Se a GPU ou os plugins não oferecerem o caminho D3D11, o host volta ao modo DXGI padrão (com cópia para memória do sistema) e avisa. Sem prévia local; voz dos jogadores não está disponível.'
+    : 'A mídia vai direto da ponte ao player. O vídeo não aparece nesta prévia; áudio do jogo depende de WASAPI/Opus instalados; voz dos jogadores não está disponível. Os comandos usam o fallback WebSocket.';
+}
+
+function isLocalCaptureMode() {
+  return captureMode === 'local' || captureMode === 'zero-copy';
 }
 
 /* ------------------------------------------------------------------ */
@@ -193,7 +211,7 @@ function connect(hostKey) {
     onClose(event) {
       if (event?.code === 4001) log('Outra aba assumiu o papel de host.', 'warn');
       else log('Conexão com o servidor caiu. Tentando reconectar…', 'warn');
-      if (captureMode === 'local' && localCaptureActive) closeLocalCapturePeers();
+      if (isLocalCaptureMode() && localCaptureActive) closeLocalCapturePeers();
     },
     onMessage: handleMessage,
   });
@@ -219,7 +237,7 @@ async function handleMessage(msg) {
           await startCapture();
         } else if (captureMode === 'window' && !stream) {
           log('Modo janela: clique em “Escolher janela do jogo” para publicar.', 'warn');
-        } else if (captureMode === 'local' && localCaptureActive) {
+        } else if (isLocalCaptureMode() && localCaptureActive) {
           for (const slot of viewerSlots) await publishLocalCapture(slot);
         } else if (stream && !readySent) {
           sendReady();
@@ -263,7 +281,7 @@ async function handleMessage(msg) {
         viewerSlots.add(slot);
         log(`Player ${slot} conectado.`);
         updateUI();
-        if (captureMode === 'local' && localCaptureActive) await publishLocalCapture(slot);
+        if (isLocalCaptureMode() && localCaptureActive) await publishLocalCapture(slot);
         else if (stream) await publish(slot);
       }
       break;
@@ -273,14 +291,14 @@ async function handleMessage(msg) {
         const slot = Number(msg.playerSlot ?? 1);
         viewerSlots.delete(slot);
         log(`Player ${slot} desconectou (o tempo continua correndo).`, 'warn');
-        if (captureMode === 'local') closeLocalCapturePeer(slot);
+        if (isLocalCaptureMode()) closeLocalCapturePeer(slot);
         else closePeer(slot);
         updateUI();
       }
       break;
 
     case 'answer':
-      if (captureMode === 'local') {
+      if (isLocalCaptureMode()) {
         const slot = Number(msg.playerSlot ?? 1);
         if (!sendLocalCapture({
           type: 'capture:answer',
@@ -298,7 +316,7 @@ async function handleMessage(msg) {
       break;
 
     case 'candidate':
-      if (captureMode === 'local') {
+      if (isLocalCaptureMode()) {
         sendLocalCapture({
           type: 'capture:candidate',
           playerSlot: Number(msg.playerSlot ?? 1),
@@ -315,7 +333,7 @@ async function handleMessage(msg) {
 
     case 'request-offer': {
       const slot = Number(msg.playerSlot ?? 1);
-      if (captureMode === 'local' && localCaptureActive) await publishLocalCapture(slot);
+      if (isLocalCaptureMode() && localCaptureActive) await publishLocalCapture(slot);
       else if (stream) await publish(slot);
       break;
     }
@@ -538,10 +556,11 @@ function updateUI() {
     $('previewBadge').textContent = settings.width
       ? `${settings.width}×${settings.height} @ ${Math.round(settings.frameRate ?? 0)}`
       : 'sinal ativo';
-  } else if (captureMode === 'local' && localCaptureActive) {
+  } else if (isLocalCaptureMode() && localCaptureActive) {
+    const captureLabel = captureMode === 'zero-copy' ? 'GPU Zero-Copy' : 'DXGI';
     $('previewBadge').textContent = localCapturePeers.size
-      ? `DXGI · ${localCapturePeers.size} player(s)`
-      : 'DXGI · aguardando player';
+      ? `${captureLabel} · ${localCapturePeers.size} player(s)`
+      : `${captureLabel} · aguardando player`;
   } else {
     $('previewBadge').textContent = 'sem sinal';
   }
@@ -731,7 +750,9 @@ async function startWindowCapture() {
 }
 
 function sendReady() {
-  const sourceReady = captureMode === 'local' ? localCapturePeers.size > 0 : Boolean(stream);
+  const sourceReady = isLocalCaptureMode()
+    ? localCapturePeers.size > 0
+    : Boolean(stream);
   if (!ws?.ready || !sourceReady || !session) return;
   if (readySent) return;
   const sent = ws.send({ type: 'stream:ready' });
@@ -824,7 +845,7 @@ function connectLocalCapture() {
         }
         setLocalCaptureStatus('Ponte de captura desconectada.');
         updateUI();
-        if (wasActive && captureMode === 'local') {
+        if (wasActive && isLocalCaptureMode()) {
           log(error.message, 'error');
           toast('A ponte DXGI desconectou. O vídeo parou.', 'danger', 7000);
         }
@@ -863,11 +884,20 @@ function handleLocalCaptureMessage(message) {
     case 'capture:started':
       localCaptureActive = true;
       localCaptureStarting = false;
-      setLocalCaptureStatus('Captura DXGI ativa; aguardando player para iniciar o encoder.');
-      log('Ponte DXGI armada. A captura WebRTC começa quando um player entrar.');
+      setLocalCaptureStatus(
+        captureMode === 'zero-copy'
+          ? 'GPU Zero-Copy ativa; aguardando player para iniciar o encoder.'
+          : 'Captura DXGI ativa; aguardando player para iniciar o encoder.',
+      );
+      log(
+        captureMode === 'zero-copy'
+          ? 'Ponte GPU Zero-Copy armada. A captura WebRTC começa quando um player entrar.'
+          : 'Ponte DXGI armada. A captura WebRTC começa quando um player entrar.',
+      );
       updateUI();
       if (localCaptureStartResolve) {
         clearTimeout(localCaptureStartTimer);
+        localCaptureStartTimer = null;
         localCaptureStartResolve();
         localCaptureStartResolve = null;
         localCaptureStartReject = null;
@@ -928,25 +958,36 @@ function handleLocalCaptureMessage(message) {
       const warning = message.message || `Áudio indisponível para o player ${slot}.`;
       setLocalCaptureStatus(`Vídeo DXGI ativo; ${warning}`);
       log(`Áudio DXGI: ${warning}`, 'warn');
-      if (captureMode === 'local') toast(warning, 'warn', 7000);
+      if (isLocalCaptureMode()) toast(warning, 'warn', 7000);
       break;
     }
 
     case 'capture:error': {
       const error = new Error(message.message || 'Erro desconhecido na ponte DXGI.');
+      error.fallbackAvailable = message.fallbackAvailable === true;
+      const startPending = Boolean(localCaptureStartReject);
+      const shouldFallback = !startPending
+        && captureMode === 'zero-copy'
+        && error.fallbackAvailable;
       if (message.playerSlot !== undefined) {
         localCapturePendingSlots.delete(slot);
         localCapturePeers.delete(slot);
       }
-      if (localCaptureStartReject) {
+      if (startPending) {
         clearTimeout(localCaptureStartTimer);
+        localCaptureStartTimer = null;
         localCaptureStartReject(error);
         localCaptureStartResolve = null;
         localCaptureStartReject = null;
       }
-      setLocalCaptureStatus(`Erro: ${error.message}`);
-      log(`Ponte DXGI: ${error.message}`, 'error');
-      if (captureMode === 'local') toast(`Falha na captura DXGI: ${error.message}`, 'danger', 8000);
+      if (!(captureMode === 'zero-copy' && error.fallbackAvailable)) {
+        setLocalCaptureStatus(`Erro: ${error.message}`);
+        log(`Ponte DXGI: ${error.message}`, 'error');
+        if (isLocalCaptureMode()) {
+          toast(`Falha na captura DXGI: ${error.message}`, 'danger', 8000);
+        }
+      }
+      if (shouldFallback) fallbackToLegacyCapture(error);
       updateUI();
       break;
     }
@@ -971,34 +1012,91 @@ async function startLocalCapture() {
       throw new Error('Índice de monitor inválido; use -1 para o monitor principal.');
     }
 
-    const started = new Promise((resolve, reject) => {
-      localCaptureStartResolve = resolve;
-      localCaptureStartReject = reject;
-      localCaptureStartTimer = setTimeout(() => {
-        localCaptureStartResolve = null;
-        localCaptureStartReject = null;
-        reject(new Error('A ponte DXGI não confirmou o início da captura.'));
-      }, 10000);
-    });
-    if (!sendLocalCapture({
-      type: 'capture:start',
-      config: { width, height, fps: localFps, bitrate: localBitrate, monitorIndex, iceServers },
-    })) {
-      clearTimeout(localCaptureStartTimer);
-      localCaptureStartTimer = null;
-      localCaptureStartResolve = null;
-      localCaptureStartReject = null;
-      throw new Error('A conexão com a ponte DXGI foi perdida.');
-    }
-    setLocalCaptureStatus('Iniciando captura DXGI…');
-    await started;
+    localCaptureConfig = {
+      width,
+      height,
+      fps: localFps,
+      bitrate: localBitrate,
+      monitorIndex,
+      iceServers,
+    };
+    const mode = captureMode === 'zero-copy' ? 'zero-copy' : 'legacy';
+    setLocalCaptureStatus(
+      mode === 'zero-copy' ? 'Iniciando GPU Zero-Copy…' : 'Iniciando captura DXGI…',
+    );
+    await armLocalCapture(localCaptureConfig, mode);
     savePrefs();
   } catch (err) {
+    if (captureMode === 'zero-copy' && err.fallbackAvailable) {
+      await fallbackToLegacyCapture(err);
+      return;
+    }
     localCaptureStarting = false;
     setLocalCaptureStatus(`Não foi possível iniciar: ${err.message}`);
-    log(`Falha ao iniciar a ponte DXGI: ${err.message}`, 'error');
-    toast(`Não foi possível iniciar DXGI: ${err.message}`, 'danger', 8000);
+    log(`Falha ao iniciar a ponte de captura: ${err.message}`, 'error');
+    toast(`Não foi possível iniciar a captura: ${err.message}`, 'danger', 8000);
   } finally {
+    updateUI();
+  }
+}
+
+function armLocalCapture(config, mode) {
+  let rejectStart;
+  const started = new Promise((resolve, reject) => {
+    localCaptureStartResolve = resolve;
+    localCaptureStartReject = reject;
+    rejectStart = reject;
+    localCaptureStartTimer = setTimeout(() => {
+      localCaptureStartResolve = null;
+      localCaptureStartReject = null;
+      localCaptureStartTimer = null;
+      reject(new Error('A ponte de captura não confirmou o início.'));
+    }, 10000);
+  });
+  if (!sendLocalCapture({
+    type: 'capture:start',
+    config: { ...config, mode },
+  })) {
+    clearTimeout(localCaptureStartTimer);
+    localCaptureStartTimer = null;
+    localCaptureStartResolve = null;
+    localCaptureStartReject = null;
+    rejectStart(new Error('A conexão com a ponte de captura foi perdida.'));
+  }
+  return started;
+}
+
+async function fallbackToLegacyCapture(reason) {
+  if (
+    localCaptureFallbackInProgress
+    || captureMode !== 'zero-copy'
+    || (!localCaptureActive && !localCaptureStarting)
+    || !localCaptureConfig
+  ) return;
+  localCaptureFallbackInProgress = true;
+  captureMode = 'local';
+  localCapturePeers.clear();
+  localCapturePendingSlots.clear();
+  localCaptureActive = false;
+  localCaptureStarting = true;
+  savePrefs();
+  applyCaptureMode();
+  updateUI();
+  setLocalCaptureStatus('GPU Zero-Copy indisponível; iniciando DXGI padrão…');
+  log(`GPU Zero-Copy indisponível (${reason.message}). Alternando para DXGI padrão.`, 'warn');
+  toast('GPU Zero-Copy indisponível; usando DXGI padrão (com cópia para RAM).', 'warn', 9000);
+
+  try {
+    await armLocalCapture(localCaptureConfig, 'legacy');
+    log('Fallback para DXGI padrão iniciado.');
+  } catch (error) {
+    localCaptureActive = false;
+    localCaptureStarting = false;
+    setLocalCaptureStatus(`Fallback DXGI também falhou: ${error.message}`);
+    log(`Falha no fallback para DXGI padrão: ${error.message}`, 'error');
+    toast(`Não foi possível iniciar o fallback DXGI: ${error.message}`, 'danger', 9000);
+  } finally {
+    localCaptureFallbackInProgress = false;
     updateUI();
   }
 }
@@ -1429,7 +1527,7 @@ function bindUI() {
 
   $('btnStart').addEventListener('click', () => {
     if (captureMode === 'window') return startWindowCapture();
-    if (captureMode === 'local') return startLocalCapture();
+    if (isLocalCaptureMode()) return startLocalCapture();
     return startCapture();
   });
   $('btnWindow').addEventListener('click', startWindowCapture);
@@ -1449,8 +1547,8 @@ function bindUI() {
     teardown();
   });
   $('btnPublish').addEventListener('click', async () => {
-    if (captureMode === 'local') {
-      if (!localCaptureActive) return toast('Inicie a captura DXGI primeiro.', 'warn');
+    if (isLocalCaptureMode()) {
+      if (!localCaptureActive) return toast('Inicie a captura primeiro.', 'warn');
       if (!['provisioning', 'active'].includes(session?.status)) {
         return toast('Não há sessão ativa para publicar.', 'warn');
       }

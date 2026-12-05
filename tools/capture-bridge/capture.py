@@ -22,6 +22,7 @@ HOST = "127.0.0.1"
 DEFAULT_PORT = 8766
 MAX_PLAYERS = 2
 ENCODERS = ("nvh264enc", "amfh264enc", "qsvh264enc")
+ZERO_COPY_ENCODERS = ("nvh264enc", "amfh264enc", "qsvh264enc")
 REQUIRED_ELEMENTS = (
     "d3d11screencapturesrc",
     "d3d11download",
@@ -32,12 +33,40 @@ REQUIRED_ELEMENTS = (
     "rtph264pay",
     "webrtcbin",
 )
+ZERO_COPY_REQUIRED_ELEMENTS = (
+    "d3d11screencapturesrc",
+    "d3d11convert",
+    "h264parse",
+    "rtph264pay",
+    "webrtcbin",
+)
 
 Gst.init(None)
 
 
+class ZeroCopyUnavailableError(RuntimeError):
+    pass
+
+
 def element_available(name: str) -> bool:
     return Gst.ElementFactory.find(name) is not None
+
+
+def zero_copy_encoder() -> str | None:
+    required_caps = Gst.Caps.from_string(
+        "video/x-raw(memory:D3D11Memory),format=NV12"
+    )
+    for name in ZERO_COPY_ENCODERS:
+        factory = Gst.ElementFactory.find(name)
+        if factory is None:
+            continue
+        for pad_template in factory.get_static_pad_templates():
+            if (
+                pad_template.direction == Gst.PadDirection.SINK
+                and pad_template.get_caps().can_intersect(required_caps)
+            ):
+                return name
+    return None
 
 
 def create_element(pipeline: Gst.Pipeline, factory: str, name: str) -> Gst.Element:
@@ -122,6 +151,10 @@ class CapturePeer:
         self.audio_element_names: set[str] = set()
 
     def start(self) -> None:
+        if self.config.get("mode") == "zero-copy":
+            self._start_zero_copy()
+            return
+
         missing = [name for name in REQUIRED_ELEMENTS if not element_available(name)]
         if missing:
             raise RuntimeError("Plugins GStreamer ausentes: " + ", ".join(missing))
@@ -242,6 +275,135 @@ class CapturePeer:
             raise RuntimeError("O pipeline DXGI não iniciou. Verifique o monitor e os plugins.")
         self._create_offer()
         LOG.info("Player %s: captura DXGI iniciada com %s.", self.player_slot, encoder_factory)
+
+    def _start_zero_copy(self) -> None:
+        missing = [
+            name for name in ZERO_COPY_REQUIRED_ELEMENTS if not element_available(name)
+        ]
+        if missing:
+            raise ZeroCopyUnavailableError(
+                "Plugins necessários ao modo GPU Zero-Copy ausentes: "
+                + ", ".join(missing)
+            )
+
+        encoder_factory = zero_copy_encoder()
+        if encoder_factory is None:
+            raise ZeroCopyUnavailableError(
+                "Nenhum encoder H.264 disponível aceita NV12 em D3D11Memory. "
+                "Use Baixa Latência (DXGI) para continuar com a captura padrão."
+            )
+
+        pipeline = Gst.Pipeline.new(f"capture-zero-copy-player-{self.player_slot}")
+        if pipeline is None:
+            raise RuntimeError("Não foi possível criar o pipeline GPU Zero-Copy.")
+        self.pipeline = pipeline
+
+        source = create_element(pipeline, "d3d11screencapturesrc", "dxgi-source")
+        source_caps = create_element(pipeline, "capsfilter", "d3d11-source-caps")
+        source_queue = create_element(pipeline, "queue", "capture-queue")
+        convert = create_element(pipeline, "d3d11convert", "d3d11-convert")
+        raw_caps = create_element(pipeline, "capsfilter", "d3d11-raw-caps")
+        encoder = create_element(pipeline, encoder_factory, "hardware-encoder")
+        h264_caps = create_element(pipeline, "capsfilter", "h264-caps")
+        parser = create_element(pipeline, "h264parse", "h264-parser")
+        payloader = create_element(pipeline, "rtph264pay", "h264-payloader")
+        rtp_caps = create_element(pipeline, "capsfilter", "rtp-caps")
+        webrtc = create_element(pipeline, "webrtcbin", "webrtc")
+        self.webrtc = webrtc
+
+        set_property_if_available(source, "monitor-index", self.config["monitorIndex"])
+        set_property_if_available(source, "show-cursor", False)
+        set_property_if_available(source_queue, "max-size-buffers", 2)
+        set_property_if_available(source_queue, "max-size-bytes", 0)
+        set_property_if_available(source_queue, "max-size-time", 0)
+        set_property_if_available(source_queue, "leaky", 2)
+        source_caps.set_property(
+            "caps",
+            Gst.Caps.from_string(
+                "video/x-raw(memory:D3D11Memory),format=BGRA,"
+                f"framerate={self.config['fps']}/1"
+            ),
+        )
+        raw_caps.set_property(
+            "caps",
+            Gst.Caps.from_string(
+                "video/x-raw(memory:D3D11Memory),format=NV12,"
+                f"width={self.config['width']},height={self.config['height']},"
+                f"framerate={self.config['fps']}/1"
+            ),
+        )
+        set_property_if_available(encoder, "bitrate", self.config["bitrate"])
+        set_property_if_available(encoder, "max-bitrate", self.config["bitrate"])
+        set_property_if_available(encoder, "gop-size", self.config["fps"])
+        set_property_if_available(encoder, "key-int-max", self.config["fps"])
+        set_property_if_available(encoder, "bframes", 0)
+        set_property_if_available(encoder, "b-frames", 0)
+        set_property_if_available(encoder, "rc-lookahead", 0)
+        set_property_if_available(encoder, "lookahead", 0)
+        set_property_if_available(encoder, "zerolatency", True)
+        set_enum_preference(
+            encoder,
+            "preset",
+            ("ultra-low-latency", "low-latency", "lowlatency", "speed", "ultrafast"),
+        )
+        h264_caps.set_property(
+            "caps",
+            Gst.Caps.from_string(
+                "video/x-h264,profile=constrained-baseline,stream-format=byte-stream,alignment=au"
+            ),
+        )
+        set_property_if_available(parser, "config-interval", -1)
+        set_property_if_available(payloader, "pt", 96)
+        set_property_if_available(payloader, "config-interval", 1)
+        rtp_caps.set_property(
+            "caps",
+            Gst.Caps.from_string(
+                "application/x-rtp,media=video,encoding-name=H264,"
+                "payload=96,clock-rate=90000"
+            ),
+        )
+        self._configure_ice(webrtc)
+
+        chain = (
+            source,
+            source_caps,
+            source_queue,
+            convert,
+            raw_caps,
+            encoder,
+            h264_caps,
+            parser,
+            payloader,
+            rtp_caps,
+        )
+        for previous, following in zip(chain, chain[1:]):
+            if not previous.link(following):
+                raise RuntimeError(
+                    f"Não foi possível conectar {previous.get_name()} a {following.get_name()}."
+                )
+
+        sink_pad = webrtc.request_pad_simple("sink_%u")
+        source_pad = rtp_caps.get_static_pad("src")
+        if sink_pad is None or source_pad is None:
+            raise RuntimeError("Não foi possível conectar o RTP ao webrtcbin.")
+        if source_pad.link(sink_pad) != Gst.PadLinkReturn.OK:
+            raise RuntimeError("Falha ao conectar o vídeo H.264 ao webrtcbin.")
+
+        self._add_audio_branch(pipeline, webrtc)
+        webrtc.connect("on-ice-candidate", self._on_ice_candidate)
+        webrtc.connect("notify::connection-state", self._on_connection_state)
+        self.bus = pipeline.get_bus()
+        self.bus.add_signal_watch()
+        self.bus.connect("message", self._on_bus_message)
+
+        if pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
+            raise RuntimeError("O pipeline GPU Zero-Copy não iniciou.")
+        self._create_offer()
+        LOG.info(
+            "Player %s: captura GPU Zero-Copy iniciada com %s.",
+            self.player_slot,
+            encoder_factory,
+        )
 
     def _add_audio_branch(self, pipeline: Gst.Pipeline, webrtc: Gst.Element) -> None:
         if os.environ.get("CAPTURE_AUDIO", "1").strip() == "0":
@@ -545,9 +707,16 @@ class CapturePeer:
             detail = f"{error.message}"
             if debug:
                 detail += f" ({debug})"
-            self._report_error(f"Erro no pipeline DXGI: {detail}")
+            self._report_error(
+                f"Erro no pipeline DXGI: {detail}",
+                fallback_available=True,
+            )
 
-    def _report_error(self, message: str) -> None:
+    def _report_error(
+        self,
+        message: str,
+        fallback_available: bool = False,
+    ) -> None:
         if self.stopped or self.error_reported:
             return
         self.error_reported = True
@@ -557,6 +726,11 @@ class CapturePeer:
                 "type": "capture:error",
                 "playerSlot": self.player_slot,
                 "message": message,
+                **(
+                    {"fallbackAvailable": True}
+                    if fallback_available and self.config.get("mode") == "zero-copy"
+                    else {}
+                ),
             }
         )
         self.service.stop_peer_from_gst(self.player_slot)
@@ -654,9 +828,24 @@ class CaptureService:
                 self.config = validated
                 self.active = True
             except (RuntimeError, TypeError, ValueError) as error:
-                await self.send({"type": "capture:error", "message": str(error)})
+                await self.send(
+                    {
+                        "type": "capture:error",
+                        "message": str(error),
+                        **(
+                            {"fallbackAvailable": True}
+                            if isinstance(error, ZeroCopyUnavailableError)
+                            else {}
+                        ),
+                    }
+                )
                 return
-            await self.send({"type": "capture:started"})
+            await self.send(
+                {
+                    "type": "capture:started",
+                    "captureMode": self.config["mode"],
+                }
+            )
             LOG.info(
                 "Captura armada: %sx%s @ %s fps, monitor %s.",
                 self.config["width"],
@@ -689,6 +878,11 @@ class CaptureService:
                             else {}
                         ),
                         "message": str(error),
+                        **(
+                            {"fallbackAvailable": True}
+                            if self.config.get("mode") == "zero-copy"
+                            else {}
+                        ),
                     }
                 )
             return
@@ -742,6 +936,10 @@ class CaptureService:
             )
 
     def validate_config(self, config: dict[str, Any]) -> dict[str, Any]:
+        mode = config.get("mode", "legacy")
+        if mode not in ("legacy", "zero-copy"):
+            raise ValueError("Modo de captura inválido.")
+
         values = {
             "width": config.get("width"),
             "height": config.get("height"),
@@ -760,15 +958,32 @@ class CaptureService:
             low, high = limits[name]
             if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
                 raise ValueError(f"Valor {name} inválido ({low}–{high}).")
-        missing = [name for name in REQUIRED_ELEMENTS if not element_available(name)]
-        if missing:
-            raise RuntimeError("Plugins GStreamer ausentes: " + ", ".join(missing))
-        if not any(element_available(name) for name in ENCODERS):
-            raise RuntimeError(
-                "Nenhum encoder H.264 por hardware encontrado "
-                "(nvh264enc, amfh264enc ou qsvh264enc)."
-            )
-        return {**values, "iceServers": config.get("iceServers", [])}
+        if mode == "zero-copy":
+            missing = [
+                name
+                for name in ZERO_COPY_REQUIRED_ELEMENTS
+                if not element_available(name)
+            ]
+            if missing:
+                raise ZeroCopyUnavailableError(
+                    "Plugins necessários ao modo GPU Zero-Copy ausentes: "
+                    + ", ".join(missing)
+                )
+            if zero_copy_encoder() is None:
+                raise ZeroCopyUnavailableError(
+                    "Nenhum encoder H.264 disponível aceita NV12 em D3D11Memory. "
+                    "Use Baixa Latência (DXGI) para continuar com a captura padrão."
+                )
+        else:
+            missing = [name for name in REQUIRED_ELEMENTS if not element_available(name)]
+            if missing:
+                raise RuntimeError("Plugins GStreamer ausentes: " + ", ".join(missing))
+            if not any(element_available(name) for name in ENCODERS):
+                raise RuntimeError(
+                    "Nenhum encoder H.264 por hardware encontrado "
+                    "(nvh264enc, amfh264enc ou qsvh264enc)."
+                )
+        return {**values, "mode": mode, "iceServers": config.get("iceServers", [])}
 
     @staticmethod
     def validate_slot(value: Any) -> int:
